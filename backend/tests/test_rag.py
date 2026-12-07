@@ -6,6 +6,7 @@ from sqlalchemy import select
 from backend.models import Conversation, Document, DocumentChunk, Message, User, Workspace
 from backend.services.chat import ChatResponse, RAGChatService
 from backend.services.context import build_context, build_messages, parse_citations
+from backend.services.rerank import NIMReranker, PassthroughReranker, reciprocal_rank_fusion
 from backend.services.retrieval import RetrievedChunk, RetrievalService
 
 
@@ -65,6 +66,45 @@ def test_parse_citations_maps_markers() -> None:
     citations = parse_citations(answer, [_chunk(uuid.uuid4(), "doc.pdf")])
     assert len(citations) == 1
     assert citations[0]["document_filename"] == "doc.pdf"
+
+
+def test_reciprocal_rank_fusion_orders_by_overlap() -> None:
+    first = _chunk(uuid.uuid4(), "one.pdf")
+    second = _chunk(uuid.uuid4(), "two.pdf")
+    third = _chunk(uuid.uuid4(), "three.pdf")
+    fused = reciprocal_rank_fusion([[first, second], [second, third]], k=60)
+    assert len(fused) == 3
+    assert fused[0].chunk_id == second.chunk_id
+
+
+def test_passthrough_reranker_respects_top_n() -> None:
+    chunks = [_chunk(uuid.uuid4(), f"doc{i}.pdf") for i in range(4)]
+    reranked = PassthroughReranker().rerank("query", chunks, top_n=2)
+    assert len(reranked) == 2
+    assert reranked[0].chunk_id == chunks[0].chunk_id
+
+
+def test_nim_reranker_falls_back_on_error() -> None:
+    class BrokenChat:
+        def create_completion(self, messages, temperature: float, max_tokens: int) -> str:
+            raise RuntimeError("rerank unavailable")
+
+    reranker = NIMReranker(chat=BrokenChat(), top_n=3)
+    chunks = [_chunk(uuid.uuid4(), f"doc{i}.pdf") for i in range(2)]
+    assert len(reranker.rerank("query", chunks, top_n=3)) == 2
+
+
+class _EmbeddingFake:
+    dimensions = 1536
+
+    def embed(self, texts, input_type: str = "passage") -> list[list[float]]:
+        return [[0.1] * 1536 for _ in texts]
+
+
+async def test_retrieval_returns_at_most_top_k_with_reranker(db_session, user, workspace) -> None:
+    retrieval = RetrievalService(provider=_EmbeddingFake(), top_k=2, reranker=PassthroughReranker())
+    chunks = await retrieval.search(db_session, workspace_id=workspace.id, query="anything")
+    assert len(chunks) <= 2
 
 
 async def test_chat_fallback_no_context(db_session, user, workspace) -> None:

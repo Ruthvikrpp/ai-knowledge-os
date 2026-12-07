@@ -10,6 +10,7 @@ from backend.ai import create_chat_provider, create_embedding_provider
 from backend.api.deps import get_db, require_workspace_member
 from backend.models import Conversation, DocumentChunk, Message, User, Workspace
 from backend.services.chat import RAGChatService
+from backend.services.rerank import create_reranker
 from backend.services.retrieval import RetrievedChunk, RetrievalService
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["chat"])
@@ -37,7 +38,7 @@ async def chat_endpoint(
     member: User = Depends(require_workspace_member),
 ) -> ChatResponse:
     service = RAGChatService(
-        retrieval=RetrievalService(provider=create_embedding_provider()),
+        retrieval=RetrievalService(provider=create_embedding_provider(), top_k=payload.top_k, reranker=create_reranker()),
         chat=create_chat_provider(),
         temperature=0.2,
         max_tokens=1024,
