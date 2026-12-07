@@ -101,3 +101,44 @@ async def test_failed_ingestion_marks_failed_and_cleans_up(db_session, user, wor
         .all()
     )
     assert chunks == []
+
+
+async def test_process_marks_completed(db_session, user, workspace) -> None:
+    service = DocumentIngestionService(provider=FakeEmbeddingProvider(), storage_dir=str(storage.STORAGE_DIR))
+    document = Document(
+        workspace_id=workspace.id,
+        uploaded_by=user.id,
+        filename="note.md",
+        content_type="text/markdown",
+        file_size=11,
+        storage_path="/tmp/placeholder",
+        status="pending",
+    )
+    db_session.add(document)
+    await db_session.flush()
+
+    await service.process(db_session, document=document, file_data=b"hello world")
+
+    await db_session.refresh(document)
+    assert document.status == "completed"
+
+
+async def test_process_marks_failed(db_session, user, workspace) -> None:
+    service = DocumentIngestionService(provider=FakeEmbeddingProvider(), storage_dir=str(storage.STORAGE_DIR))
+    document = Document(
+        workspace_id=workspace.id,
+        uploaded_by=user.id,
+        filename="note.txt",
+        content_type="text/plain",
+        file_size=1,
+        storage_path="/tmp/placeholder",
+        status="pending",
+    )
+    db_session.add(document)
+    await db_session.flush()
+
+    with pytest.raises(Exception):
+        await service.process(db_session, document=document, file_data=b"x")
+
+    await db_session.refresh(document)
+    assert document.status == "failed"

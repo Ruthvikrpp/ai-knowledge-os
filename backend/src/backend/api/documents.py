@@ -4,12 +4,14 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.background import BackgroundTasks
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.ai import create_embedding_provider
 from backend.api.deps import get_db, require_workspace_member
+from backend.db.session import AsyncSessionLocal
 from backend.models import Document, DocumentChunk, User
 from backend.services import storage
 from backend.services.ingestion import DocumentIngestionService
@@ -19,6 +21,17 @@ router = APIRouter(prefix="/workspaces/{workspace_id}/documents", tags=["documen
 DEV_USER_EMAIL = "dev@knowledgeos.local"
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".md"}
+ALLOWED_MIME_TYPES = {"application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/markdown", "text/plain"}
+
+
+async def process_document_task(document_id: uuid.UUID) -> None:
+    async with AsyncSessionLocal() as session:
+        document = (await session.execute(select(Document).where(Document.id == document_id))).scalar_one_or_none()
+        if document is None:
+            return
+        file_data = Path(document.storage_path).read_bytes()
+        service = DocumentIngestionService(provider=create_embedding_provider(), storage_dir=str(storage.STORAGE_DIR))
+        await service.process(session, document=document, file_data=file_data)
 
 
 class DocumentRead(BaseModel):
@@ -53,7 +66,7 @@ def _to_read(document: Document) -> DocumentRead:
     )
 
 
-@router.post("", response_model=DocumentRead)
+@router.post("", response_model=DocumentRead, status_code=202)
 async def upload_document(
     workspace_id: uuid.UUID,
     file: UploadFile = File(...),
@@ -63,20 +76,31 @@ async def upload_document(
     data = await file.read()
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="file too large")
-    ext = Path(file.filename or "").suffix.lower()
+    filename = file.filename or "upload"
+    ext = Path(filename).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(status_code=400, detail="unsupported file type")
+    if not filename.strip() or "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="invalid filename")
+    content_type = file.content_type or ""
+    if content_type and content_type not in ALLOWED_MIME_TYPES:
+        raise HTTPException(status_code=400, detail="unsupported file type")
 
-    service = DocumentIngestionService(provider=create_embedding_provider(), storage_dir=str(storage.STORAGE_DIR))
-    document = await service.ingest(
-        db,
+    storage_path = storage.save_file(data, filename)
+    document = Document(
         workspace_id=workspace_id,
-        user_id=member.id,
-        filename=file.filename or "upload",
-        content_type=file.content_type or "application/octet-stream",
+        uploaded_by=member.id,
+        filename=filename,
+        content_type=content_type or "application/octet-stream",
         file_size=len(data),
-        file_data=data,
+        storage_path=storage_path,
+        status="pending",
     )
+    db.add(document)
+    await db.flush()
+    background_tasks = BackgroundTasks()
+    background_tasks.add_task(process_document_task, document.id)
+    await db.commit()
     return _to_read(document)
 
 

@@ -21,7 +21,7 @@ class Document(Base):
     file_size: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     storage_path: Mapped[str] = mapped_column(String(1024), nullable=False)
     status: Mapped[str] = mapped_column(
-        Enum("uploaded", "processing", "completed", "failed", name="document_status"), nullable=False
+        Enum("uploaded", "pending", "processing", "completed", "failed", name="document_status"), nullable=False
     )
     error: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

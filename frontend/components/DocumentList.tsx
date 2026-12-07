@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { apiFetch } from "@/lib/api-client";
 import type { DocumentRead } from "@/lib/types";
 
-const ACTIVE_STATUSES = ["uploaded", "processing"];
+const ACTIVE_STATUSES = ["pending", "processing"];
 const TERMINAL_STATUSES = ["completed", "failed"];
 
 interface Props {
