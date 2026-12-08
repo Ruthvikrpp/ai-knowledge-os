@@ -1,20 +1,20 @@
 FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim AS builder
 
 ENV UV_COMPILE_BYTECODE=1
-UV_LINK_MODE=copy
+ENV UV_LINK_MODE=copy
 
 WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-install-project --no-dev
 COPY . .
 RUN uv sync --frozen --no-dev
 
 FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim AS runtime
 
 ENV PYTHONUNBUFFERED=1
-PYTHONDONTWRITEBYTECODE=1
-PATH="/app/.venv/bin:$PATH"
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
 
