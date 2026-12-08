@@ -26,3 +26,6 @@ htmlcov/
 
 # Storage
 backend/storage/
+
+# Storage
+backend/src/storage/
