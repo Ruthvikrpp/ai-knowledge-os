@@ -2,13 +2,14 @@ import os
 import uuid
 from typing import AsyncIterator
 
-from fastapi import Depends, HTTPException, Path, status
+from fastapi import Depends, HTTPException, Path, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth import decode_access_token
 from backend.db.session import AsyncSessionLocal
+from backend.middleware.rate_limit import rate_limit
 from backend.models import User, WorkspaceMember
 
 DEV_USER_ID = uuid.UUID(os.getenv("DEV_USER_ID", "11111111-1111-1111-1111-111111111111"))
@@ -39,6 +40,16 @@ async def get_current_user(
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="user not found")
     return user
+
+
+async def chat_rate_limit(request: Request, user_id: uuid.UUID = Depends(get_current_user)) -> None:
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limit(f"chat:{user_id}:{client_ip}", int(os.getenv("RATE_LIMIT_CHAT_PER_MINUTE", "20")), 60.0)
+
+
+def login_rate_limit(request: Request) -> None:
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limit(f"login:{client_ip}", int(os.getenv("RATE_LIMIT_LOGIN_PER_MINUTE", "10")), 60.0)
 
 
 async def require_workspace_member(

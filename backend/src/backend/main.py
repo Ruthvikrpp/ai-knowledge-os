@@ -45,8 +45,3 @@ app.include_router(auth_router)
 app.include_router(documents_router)
 app.include_router(chat_router)
 app.include_router(workspaces_router)
-
-
-@app.get("/health")
-async def health() -> dict:
-    return {"status": "ok"}
