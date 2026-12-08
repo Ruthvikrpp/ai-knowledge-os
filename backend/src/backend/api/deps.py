@@ -59,7 +59,7 @@ def login_rate_limit(request: Request) -> None:
 
 
 def register_rate_limit(request: Request) -> None:
-    rate_limit(f"register:{_client_ip(request)}", int(os.getenv("RATE_LIMIT_LOGIN_PER_MINUTE", "10")), 60.0)
+    rate_limit(f"register:{_client_ip(request)}", int(os.getenv("RATE_LIMIT_REGISTER_PER_MINUTE", "10")), 60.0)
 
 
 async def require_workspace_member(

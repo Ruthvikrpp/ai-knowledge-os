@@ -1,7 +1,7 @@
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -187,12 +187,12 @@ async def delete_conversation(
 async def search_chunks(
     workspace_id: uuid.UUID,
     query: str,
-    top_k: int = 5,
+    top_k: int = Query(default=5, ge=1),
     db: AsyncSession = Depends(get_db),
     member: User = Depends(require_workspace_member),
 ) -> list[dict]:
     retrieval = RetrievalService(provider=create_embedding_provider(), top_k=top_k, reranker=create_reranker())
-    chunks = await retrieval.search(db, workspace_id=workspace_id, query=query)
+    chunks, _ = await retrieval.search(db, workspace_id=workspace_id, query=query)
     return [
         {
             "chunk_id": str(chunk.chunk_id),

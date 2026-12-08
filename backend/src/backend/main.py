@@ -1,15 +1,16 @@
 import os
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api.auth import router as auth_router
 from backend.api.chat import router as chat_router
+from backend.api.deps import get_db
 from backend.api.documents import router as documents_router
 from backend.api.workspaces import router as workspaces_router
-from backend.db.session import AsyncSessionLocal
 from backend.middleware.logging import RequestLoggingMiddleware
 
 app = FastAPI(title="KnowledgeOS")
@@ -25,9 +26,9 @@ app.add_middleware(
 
 
 @app.get("/health")
-async def health() -> JSONResponse:
+async def health(db: AsyncSession = Depends(get_db)) -> JSONResponse:
     checks: dict[str, str] = {}
-    async with AsyncSessionLocal() as session:
+    async with db as session:
         try:
             await session.execute(text("SELECT 1"))
             checks["database"] = "ok"

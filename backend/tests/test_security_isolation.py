@@ -101,6 +101,33 @@ async def test_upload_path_traversal_rejected(override_get_db, db_session, user,
         assert response.status_code == 400
 
 
+async def test_workspace_search_returns_results(override_get_db, db_session, user, workspace, monkeypatch) -> None:
+    db_session.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
+    await db_session.flush()
+
+    class _FakeEmbeddingProvider:
+        dimensions = 1536
+
+        def embed_with_usage(self, texts, input_type: str = "passage") -> tuple:
+            return [[0.1] * 1536 for _ in texts], {"prompt_tokens": 3 * len(texts), "completion_tokens": 0, "total_tokens": 3 * len(texts)}
+
+    monkeypatch.setattr("backend.api.chat.create_embedding_provider", lambda: _FakeEmbeddingProvider())
+
+    from backend.models import Document, DocumentChunk
+
+    document = Document(workspace_id=workspace.id, uploaded_by=user.id, filename="doc.pdf", content_type="application/pdf", file_size=11, storage_path="/tmp/placeholder", status="completed")
+    db_session.add(document)
+    await db_session.flush()
+    db_session.add(DocumentChunk(document_id=document.id, chunk_index=0, content="hello world", page_number=1, token_count=5, metadata={}, embedding=[0.1] * 1536))
+    await db_session.flush()
+
+    token = create_access_token(user.id)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(f"/workspaces/{workspace.id}/search", params={"query": "hello", "top_k": 5}, headers={"Authorization": f"Bearer {token}"})
+        assert response.status_code == 200
+        assert len(response.json()) == 1
+
+
 async def test_upload_returns_202_and_schedules_task(override_get_db, db_session, user, workspace, monkeypatch) -> None:
     db_session.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
     await db_session.flush()
