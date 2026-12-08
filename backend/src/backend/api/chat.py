@@ -2,13 +2,12 @@ import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.ai import create_chat_provider, create_embedding_provider
 from backend.api.deps import chat_rate_limit, get_db, require_workspace_member
-from backend.api.deps import chat_rate_limit
 from backend.models import Conversation, DocumentChunk, Message, User, Workspace
 from backend.services.chat import RAGChatService
 from backend.services.rerank import create_reranker
@@ -20,7 +19,7 @@ router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["chat"])
 class ChatRequest(BaseModel):
     query: str
     conversation_id: Optional[uuid.UUID] = None
-    top_k: int = 5
+    top_k: int = Field(default=5, ge=1)
 
 
 class ChatResponse(BaseModel):
@@ -97,6 +96,7 @@ async def list_conversations(
                         "role": m.role,
                         "content": m.content,
                         "citations": m.citations,
+                        "usage": m.usage,
                         "created_at": m.created_at,
                     }
                     for m in messages
@@ -149,6 +149,7 @@ async def get_conversation(
                 "role": m.role,
                 "content": m.content,
                 "citations": m.citations,
+                "usage": m.usage,
                 "created_at": m.created_at,
             }
             for m in messages
@@ -190,7 +191,7 @@ async def search_chunks(
     db: AsyncSession = Depends(get_db),
     member: User = Depends(require_workspace_member),
 ) -> list[dict]:
-    retrieval = RetrievalService(provider=create_embedding_provider(), top_k=top_k)
+    retrieval = RetrievalService(provider=create_embedding_provider(), top_k=top_k, reranker=create_reranker())
     chunks = await retrieval.search(db, workspace_id=workspace_id, query=query)
     return [
         {

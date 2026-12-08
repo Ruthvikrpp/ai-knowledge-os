@@ -19,8 +19,8 @@ class FakeRetrieval:
     def embed(self, texts, input_type: str = "passage") -> list[list[float]]:
         return [[0.1] * 1536 for _ in texts]
 
-    async def search(self, db, *, workspace_id, query) -> list[RetrievedChunk]:
-        return list(self.chunks)
+    async def search(self, db, *, workspace_id, query) -> tuple[list, Optional[dict]]:
+        return list(self.chunks), None
 
 
 class FakeChat:
@@ -97,16 +97,31 @@ def test_nim_reranker_falls_back_on_error() -> None:
     assert len(reranker.rerank("query", chunks, top_n=3)) == 2
 
 
+def test_nim_reranker_uses_completion_answer() -> None:
+    class FakeChat:
+        def __init__(self, indexes: str) -> None:
+            self.indexes = indexes
+
+        def create_completion(self, messages, temperature: float, max_tokens: int) -> CompletionResult:
+            return CompletionResult(answer=self.indexes, usage={"prompt_tokens": 4, "completion_tokens": 1, "total_tokens": 5})
+
+    reranker = NIMReranker(chat=FakeChat("1"), top_n=3)
+    chunks = [_chunk(uuid.uuid4(), f"doc{i}.pdf") for i in range(2)]
+    reranked = reranker.rerank("query", chunks, top_n=3)
+    assert len(reranked) == 1
+    assert reranked[0].chunk_id == chunks[1].chunk_id
+
+
 class _EmbeddingFake:
     dimensions = 1536
 
-    def embed(self, texts, input_type: str = "passage") -> list[list[float]]:
-        return [[0.1] * 1536 for _ in texts]
+    def embed_with_usage(self, texts, input_type: str = "passage") -> tuple[list[list[float]], Optional[dict]]:
+        return [[0.1] * 1536 for _ in texts], {"prompt_tokens": 3 * len(texts), "completion_tokens": 0, "total_tokens": 3 * len(texts)}
 
 
 async def test_retrieval_returns_at_most_top_k_with_reranker(db_session, user, workspace) -> None:
     retrieval = RetrievalService(provider=_EmbeddingFake(), top_k=2, reranker=PassthroughReranker())
-    chunks = await retrieval.search(db_session, workspace_id=workspace.id, query="anything")
+    chunks, _ = await retrieval.search(db_session, workspace_id=workspace.id, query="anything")
     assert len(chunks) <= 2
 
 

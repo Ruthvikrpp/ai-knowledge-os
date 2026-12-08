@@ -29,9 +29,17 @@ async def process_document_task(document_id: uuid.UUID) -> None:
         document = (await session.execute(select(Document).where(Document.id == document_id))).scalar_one_or_none()
         if document is None:
             return
-        file_data = Path(document.storage_path).read_bytes()
-        service = DocumentIngestionService(provider=create_embedding_provider(), storage_dir=str(storage.STORAGE_DIR))
-        await service.process(session, document=document, file_data=file_data)
+        try:
+            file_data = Path(document.storage_path).read_bytes()
+            service = DocumentIngestionService(provider=create_embedding_provider(), storage_dir=str(storage.STORAGE_DIR))
+            await service.process(session, document=document, file_data=file_data)
+        except Exception as error:
+            document.status = "failed"
+            document.error = f"task_failed: {type(error).__name__}"
+            await session.flush()
+            await session.commit()
+            storage.delete_file(document.storage_path)
+            raise
 
 
 class DocumentRead(BaseModel):

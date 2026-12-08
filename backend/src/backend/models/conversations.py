@@ -4,7 +4,6 @@ from typing import Optional
 
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import DateTime, Enum, ForeignKeyConstraint, String, Text, Uuid, func
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db.base import Base

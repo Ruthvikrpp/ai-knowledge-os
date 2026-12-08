@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.api.deps import get_db, get_current_user, login_rate_limit, require_workspace_member
+from backend.api.deps import get_db, get_current_user, login_rate_limit, register_rate_limit, require_workspace_member
 from backend.auth import create_access_token, hash_password, verify_password
 from backend.models import User
 
@@ -29,7 +29,7 @@ class TokenResponse(BaseModel):
 
 
 @router.post("/register", response_model=TokenResponse)
-async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db), login_rate_limit: None = Depends(login_rate_limit)) -> TokenResponse:
+async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db), register_rate_limit: None = Depends(register_rate_limit)) -> TokenResponse:
     from fastapi.concurrency import run_in_threadpool
 
     existing = (await db.execute(select(User).where(User.email == payload.email))).scalar_one_or_none()

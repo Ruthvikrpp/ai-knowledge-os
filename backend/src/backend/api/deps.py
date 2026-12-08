@@ -43,13 +43,23 @@ async def get_current_user(
 
 
 async def chat_rate_limit(request: Request, user_id: uuid.UUID = Depends(get_current_user)) -> None:
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _client_ip(request)
     rate_limit(f"chat:{user_id}:{client_ip}", int(os.getenv("RATE_LIMIT_CHAT_PER_MINUTE", "20")), 60.0)
 
 
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
 def login_rate_limit(request: Request) -> None:
-    client_ip = request.client.host if request.client else "unknown"
-    rate_limit(f"login:{client_ip}", int(os.getenv("RATE_LIMIT_LOGIN_PER_MINUTE", "10")), 60.0)
+    rate_limit(f"login:{_client_ip(request)}", int(os.getenv("RATE_LIMIT_LOGIN_PER_MINUTE", "10")), 60.0)
+
+
+def register_rate_limit(request: Request) -> None:
+    rate_limit(f"register:{_client_ip(request)}", int(os.getenv("RATE_LIMIT_LOGIN_PER_MINUTE", "10")), 60.0)
 
 
 async def require_workspace_member(

@@ -87,13 +87,18 @@ class RAGChatService:
             .all()
         )[-self.history_window :]
 
-        chunks: list[RetrievedChunk] = await self.retrieval.search(db, workspace_id=workspace_id, query=query)
+        chunks, retrieval_usage = await self.retrieval.search(db, workspace_id=workspace_id, query=query)
 
         context, sources = build_context(chunks)
         messages = build_messages(query=query, context=context, history=[{"role": m.role, "content": m.content} for m in history])
         completion = self.chat.create_completion(messages, temperature=self.temperature, max_tokens=self.max_tokens)
         answer = completion.answer
-        usage = completion.usage
+        usage: Optional[dict] = dict(completion.usage) if completion.usage else None
+        if retrieval_usage:
+            usage = dict(usage or {})
+            usage["prompt_tokens"] = int(usage.get("prompt_tokens") or 0) + int(retrieval_usage.get("prompt_tokens") or 0)
+            usage["completion_tokens"] = int(usage.get("completion_tokens") or 0)
+            usage["total_tokens"] = int(usage.get("total_tokens") or 0) + int(retrieval_usage.get("total_tokens") or 0)
         citations = parse_citations(answer, chunks)
 
         assistant_message = Message(

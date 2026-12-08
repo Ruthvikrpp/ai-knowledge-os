@@ -51,7 +51,8 @@ class NIMReranker:
                 temperature=0.0,
                 max_tokens=64,
             )
-            indexes = sorted({int(value) for value in re.findall(r"\d+", response or "") if 0 <= int(value) < len(chunks)})
+            answer_text = response.answer or ""
+            indexes = sorted({int(value) for value in re.findall(r"\d+", answer_text) if 0 <= int(value) < len(chunks)})
             if not indexes:
                 return chunks[:top_n]
             return [chunks[index] for index in indexes][:top_n]

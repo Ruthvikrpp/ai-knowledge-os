@@ -10,8 +10,8 @@ class CompletionResult:
 
 @runtime_checkable
 class EmbeddingProvider(Protocol):
-    def embed(self, texts: list[str], input_type: str = "passage") -> list[list[float]]:
-        """Embed a batch of texts and return one vector per text."""
+    def embed_with_usage(self, texts: list[str], input_type: str = "passage") -> tuple[list[list[float]], Optional[dict]]:
+        """Embed a batch of texts and return (vectors, usage)."""
         ...
 
 

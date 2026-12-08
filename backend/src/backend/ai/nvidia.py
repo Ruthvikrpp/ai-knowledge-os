@@ -27,7 +27,7 @@ class NVIDIAEmbeddingProvider:
         self.batch_size = batch_size
         self.client = OpenAI(base_url=base_url, api_key=api_key or "missing")
 
-    def _embed_batch(self, batch: list[str], input_type: str) -> list[list[float]]:
+    def _embed_batch(self, batch: list[str], input_type: str) -> tuple[list[list[float]], Optional[dict]]:
         last_error: Exception | None = None
         for attempt in range(self.max_retries):
             try:
@@ -45,21 +45,36 @@ class NVIDIAEmbeddingProvider:
                         raise ValueError(
                             f"embedding dimension mismatch: expected {self.dimensions}, got {len(vector)}"
                         )
-                return vectors
+                usage = (
+                    {
+                        "prompt_tokens": int(response.usage.prompt_tokens or 0),
+                        "completion_tokens": int(response.usage.completion_tokens or 0),
+                        "total_tokens": int(response.usage.total_tokens or 0),
+                    }
+                    if response.usage is not None
+                    else None
+                )
+                return vectors, usage
             except (RateLimitError, APIConnectionError, APIError) as error:
                 last_error = error
                 if attempt < self.max_retries - 1:
                     time.sleep(2**attempt)
         raise RuntimeError(f"embedding provider failed after {self.max_retries} attempts") from last_error
 
-    def embed(self, texts: list[str], input_type: str = "passage") -> list[list[float]]:
+    def embed_with_usage(self, texts: list[str], input_type: str = "passage") -> tuple[list[list[float]], Optional[dict]]:
         if not texts:
-            return []
+            return [], None
         vectors: list[list[float]] = []
+        totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         for start in range(0, len(texts), self.batch_size):
             batch = texts[start : start + self.batch_size]
-            vectors.extend(self._embed_batch(batch, input_type))
-        return vectors
+            batch_vectors, batch_usage = self._embed_batch(batch, input_type)
+            vectors.extend(batch_vectors)
+            if batch_usage is not None:
+                for key in totals:
+                    totals[key] += int(batch_usage.get(key) or 0)
+        usage = {key: value for key, value in totals.items() if value > 0} or None
+        return vectors, usage
 
 
 class NVIDIAChatProvider:

@@ -2,6 +2,7 @@ import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from backend.api.auth import router as auth_router
@@ -24,21 +25,21 @@ app.add_middleware(
 
 
 @app.get("/health")
-async def health() -> dict:
+async def health() -> JSONResponse:
     checks: dict[str, str] = {}
-    try:
-        async with AsyncSessionLocal() as session:
+    async with AsyncSessionLocal() as session:
+        try:
             await session.execute(text("SELECT 1"))
-        checks["database"] = "ok"
-    except Exception:
-        checks["database"] = "unavailable"
-    try:
-        async with AsyncSessionLocal() as session:
+            checks["database"] = "ok"
+        except Exception:
+            checks["database"] = "unavailable"
+        try:
             result = await session.execute(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'"))
             checks["pgvector"] = "ok" if result.scalar() is not None else "missing"
-    except Exception:
-        checks["pgvector"] = "unavailable"
-    return {"status": "ok" if all(check == "ok" for check in checks.values()) else "degraded", "checks": checks}
+        except Exception:
+            checks["pgvector"] = "unavailable"
+    status_value = "ok" if all(check == "ok" for check in checks.values()) else "degraded"
+    return JSONResponse(status_code=200 if status_value == "ok" else 503, content={"status": status_value, "checks": checks})
 
 
 app.include_router(auth_router)

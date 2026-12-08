@@ -50,6 +50,14 @@ async def test_cross_workspace_documents_forbidden(override_get_db, db_session, 
         assert response.status_code == 403
 
 
+async def test_cross_workspace_search_forbidden(override_get_db, db_session, user, workspace) -> None:
+    foreign_workspace = await _setup_foreign_workspace(db_session)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = create_access_token(user.id)
+        response = await client.post(f"/workspaces/{foreign_workspace.id}/search", params={"query": "hello"}, headers={"Authorization": f"Bearer {token}"})
+        assert response.status_code == 403
+
+
 async def test_cross_workspace_conversation_forbidden(override_get_db, db_session, user, workspace) -> None:
     foreign_workspace = await _setup_foreign_workspace(db_session)
     conversation = Conversation(workspace_id=foreign_workspace.id, user_id=user.id, title="Cross Chat")
@@ -91,6 +99,57 @@ async def test_upload_path_traversal_rejected(override_get_db, db_session, user,
             headers={"Authorization": f"Bearer {token}"},
         )
         assert response.status_code == 400
+
+
+async def test_upload_returns_202_and_schedules_task(override_get_db, db_session, user, workspace, monkeypatch) -> None:
+    db_session.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
+    await db_session.flush()
+
+    async def _fake_task(document_id) -> None:
+        return None
+
+    monkeypatch.setattr("backend.api.documents.process_document_task", _fake_task)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = create_access_token(user.id)
+        response = await client.post(
+            f"/workspaces/{workspace.id}/documents",
+            files={"file": ("note.md", b"hello world", "text/markdown")},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 202
+        assert response.json()["status"] == "pending"
+
+
+async def test_chat_rate_limit_exceeded(override_get_db, db_session, user, workspace, monkeypatch) -> None:
+    monkeypatch.setenv("RATE_LIMIT_CHAT_PER_MINUTE", "1")
+    rate_limiter.reset()
+
+    class _FakeEmbeddingProvider:
+        dimensions = 1536
+
+        def embed_with_usage(self, texts, input_type: str = "passage") -> tuple:
+            return [[0.1] * 1536 for _ in texts], {"prompt_tokens": 3 * len(texts), "completion_tokens": 0, "total_tokens": 3 * len(texts)}
+
+    class _FakeChatProvider:
+        def create_completion(self, messages, temperature: float, max_tokens: int):
+            from backend.ai.provider import CompletionResult
+
+            return CompletionResult(answer="ok")
+
+    monkeypatch.setattr("backend.api.chat.create_embedding_provider", lambda: _FakeEmbeddingProvider())
+    monkeypatch.setattr("backend.api.chat.create_chat_provider", lambda: _FakeChatProvider())
+
+    db_session.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
+    await db_session.flush()
+
+    token = create_access_token(user.id)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        headers = {"Authorization": f"Bearer {token}"}
+        first = await client.post(f"/workspaces/{workspace.id}/chat", json={"query": "hello"}, headers=headers)
+        assert first.status_code == 200
+        second = await client.post(f"/workspaces/{workspace.id}/chat", json={"query": "hello"}, headers=headers)
+        assert second.status_code == 429
 
 
 async def test_login_rate_limit_exceeded(override_get_db, db_session, user, workspace, monkeypatch) -> None:

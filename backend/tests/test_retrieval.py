@@ -1,4 +1,5 @@
 import uuid
+from typing import Optional
 
 import pytest
 from sqlalchemy import select
@@ -13,8 +14,8 @@ class FakeEmbeddingProvider:
     def __init__(self, vector=None) -> None:
         self.vector = vector or [0.1] * 1536
 
-    def embed(self, texts, input_type: str = "passage") -> list[list[float]]:
-        return [list(self.vector) for _ in texts]
+    def embed_with_usage(self, texts, input_type: str = "passage") -> tuple[list[list[float]], Optional[dict]]:
+        return [list(self.vector) for _ in texts], {"prompt_tokens": 3 * len(texts), "completion_tokens": 0, "total_tokens": 3 * len(texts)}
 
 
 async def _insert_document(db_session, user_id, workspace_id: uuid.UUID, status: str = "completed") -> Document:
@@ -59,7 +60,7 @@ async def test_search_returns_completed_chunks(db_session, user, workspace) -> N
     await db_session.flush()
 
     retrieval = RetrievalService(provider=FakeEmbeddingProvider(), top_k=5, min_score=None)
-    chunks = await retrieval.search(db_session, workspace_id=workspace.id, query="anything")
+    chunks, _ = await retrieval.search(db_session, workspace_id=workspace.id, query="anything")
     assert len(chunks) == 2
     assert all(isinstance(chunk, RetrievedChunk) for chunk in chunks)
 
@@ -70,7 +71,7 @@ async def test_search_excludes_incomplete_documents(db_session, user, workspace)
     await db_session.flush()
 
     retrieval = RetrievalService(provider=FakeEmbeddingProvider(), top_k=5, min_score=None)
-    assert await retrieval.search(db_session, workspace_id=workspace.id, query="anything") == []
+    assert (await retrieval.search(db_session, workspace_id=workspace.id, query="anything"))[0] == []
 
 
 async def test_search_is_workspace_isolated(db_session, user, workspace) -> None:
@@ -82,7 +83,7 @@ async def test_search_is_workspace_isolated(db_session, user, workspace) -> None
     await db_session.flush()
 
     retrieval = RetrievalService(provider=FakeEmbeddingProvider(), top_k=5, min_score=None)
-    assert await retrieval.search(db_session, workspace_id=workspace.id, query="anything") == []
+    assert (await retrieval.search(db_session, workspace_id=workspace.id, query="anything"))[0] == []
 
 
 async def test_search_top_k_and_min_score(db_session, user, workspace) -> None:
@@ -92,7 +93,7 @@ async def test_search_top_k_and_min_score(db_session, user, workspace) -> None:
     await db_session.flush()
 
     retrieval = RetrievalService(provider=FakeEmbeddingProvider(), top_k=2, min_score=None)
-    assert len(await retrieval.search(db_session, workspace_id=workspace.id, query="anything")) <= 2
+    assert len((await retrieval.search(db_session, workspace_id=workspace.id, query="anything"))[0]) <= 2
 
     retrieval_min = RetrievalService(provider=FakeEmbeddingProvider(), top_k=5, min_score=5.0)
-    assert await retrieval_min.search(db_session, workspace_id=workspace.id, query="anything") == []
+    assert (await retrieval_min.search(db_session, workspace_id=workspace.id, query="anything"))[0] == []

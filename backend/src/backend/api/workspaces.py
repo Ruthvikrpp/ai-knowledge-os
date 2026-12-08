@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api.deps import get_current_user, get_db, require_workspace_member
-from backend.models import Conversation, Message, User, Workspace, WorkspaceMember
+from backend.models import Conversation, Document, Message, User, Workspace, WorkspaceMember
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 
@@ -78,4 +78,16 @@ async def get_workspace_usage(
         totals["completion_tokens"] += int(usage.get("completion_tokens") or 0)
         totals["total_tokens"] += int(usage.get("total_tokens") or 0)
         totals["requests"] += 1
+
+    document_result = await db.execute(
+        select(Document.usage).where(Document.workspace_id == workspace_id, Document.uploaded_by == member.id)
+    )
+    for row in document_result.all():
+        usage = row[0]
+        if not usage:
+            continue
+        totals["prompt_tokens"] += int(usage.get("prompt_tokens") or 0)
+        totals["completion_tokens"] += int(usage.get("completion_tokens") or 0)
+        totals["total_tokens"] += int(usage.get("total_tokens") or 0)
+
     return totals

@@ -24,6 +24,7 @@ class Document(Base):
         Enum("uploaded", "pending", "processing", "completed", "failed", name="document_status"), nullable=False
     )
     error: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
+    usage: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False

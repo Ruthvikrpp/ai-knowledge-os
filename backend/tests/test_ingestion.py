@@ -1,4 +1,5 @@
 import uuid
+from typing import Optional
 
 import pytest
 from sqlalchemy import select
@@ -11,8 +12,8 @@ from backend.services.ingestion import DocumentIngestionService
 class FakeEmbeddingProvider:
     dimensions = 1536
 
-    def embed(self, texts, input_type: str = "passage") -> list[list[float]]:
-        return [[float(index) for index in range(self.dimensions)] for _ in texts]
+    def embed_with_usage(self, texts, input_type: str = "passage") -> tuple[list[list[float]], Optional[dict]]:
+        return [[float(index) for index in range(self.dimensions)] for _ in texts], {"prompt_tokens": 3 * len(texts), "completion_tokens": 0, "total_tokens": 3 * len(texts)}
 
 
 @pytest.fixture

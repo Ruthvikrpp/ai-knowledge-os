@@ -43,6 +43,7 @@ export interface ChatResponse {
   message_id: string;
   citations: Citation[];
   sources: Source[];
+  usage: Record<string, number> | null;
 }
 
 export interface ConversationMessage {
@@ -51,6 +52,7 @@ export interface ConversationMessage {
   role: string;
   content: string;
   citations: Citation[] | null;
+  usage: Record<string, number> | null;
   created_at: string;
 }
 

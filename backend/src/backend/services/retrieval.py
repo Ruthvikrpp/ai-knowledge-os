@@ -46,8 +46,9 @@ class RetrievalService:
             metadata=row["metadata"] or {},
         )
 
-    async def _vector_search(self, db: AsyncSession, *, workspace_id: uuid.UUID, query: str) -> list[RetrievedChunk]:
-        vector = self.provider.embed([query], input_type="query")[0]
+    async def _vector_search(self, db: AsyncSession, *, workspace_id: uuid.UUID, query: str) -> tuple[list[RetrievedChunk], Optional[dict]]:
+        vectors, vector_usage = self.provider.embed_with_usage([query], input_type="query")
+        vector = vectors[0]
         vector_literal = "[" + ", ".join(str(float(value)) for value in vector) + "]"
         result = await db.execute(
             text(
@@ -70,7 +71,7 @@ class RetrievalService:
             if self.min_score is not None and similarity < self.min_score:
                 continue
             chunks.append(self._to_chunk(row, similarity))
-        return chunks
+        return chunks, vector_usage
 
     async def _lexical_search(self, db: AsyncSession, *, workspace_id: uuid.UUID, query: str) -> list[RetrievedChunk]:
         result = await db.execute(
@@ -100,10 +101,10 @@ class RetrievalService:
         *,
         workspace_id: uuid.UUID,
         query: str,
-    ) -> list[RetrievedChunk]:
-        vector_hits = await self._vector_search(db, workspace_id=workspace_id, query=query)
+    ) -> tuple[list[RetrievedChunk], Optional[dict]]:
+        vector_hits, vector_usage = await self._vector_search(db, workspace_id=workspace_id, query=query)
         lexical_hits = await self._lexical_search(db, workspace_id=workspace_id, query=query)
         fused = reciprocal_rank_fusion([vector_hits, lexical_hits])
         if self.reranker is not None:
             fused = self.reranker.rerank(query, fused, top_n=self.top_k)
-        return fused[: self.top_k]
+        return fused[: self.top_k], vector_usage

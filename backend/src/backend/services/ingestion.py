@@ -23,7 +23,7 @@ class DocumentIngestionService:
         try:
             segments = extraction.extract_text(document.filename, document.content_type, file_data)
             chunks = self.chunker.chunk(segments)
-            vectors = self.provider.embed([chunk.content for chunk in chunks], input_type="passage") if chunks else []
+            vectors, usage = self.provider.embed_with_usage([chunk.content for chunk in chunks], input_type="passage") if chunks else ([], None)
             await db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document.id))
             for index, (chunk, vector) in enumerate(zip(chunks, vectors)):
                 db.add(
@@ -39,6 +39,7 @@ class DocumentIngestionService:
                 )
             document.status = "completed"
             document.error = None
+            document.usage = usage
             await db.commit()
         except Exception as error:
             document.status = "failed"
