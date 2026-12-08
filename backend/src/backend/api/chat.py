@@ -7,7 +7,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.ai import create_chat_provider, create_embedding_provider
-from backend.api.deps import get_db, require_workspace_member
+from backend.api.deps import chat_rate_limit, get_db, require_workspace_member
+from backend.api.deps import chat_rate_limit
 from backend.models import Conversation, DocumentChunk, Message, User, Workspace
 from backend.services.chat import RAGChatService
 from backend.services.rerank import create_reranker
@@ -28,6 +29,7 @@ class ChatResponse(BaseModel):
     message_id: uuid.UUID
     citations: list[dict]
     sources: list[dict]
+    usage: Optional[dict] = None
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -36,6 +38,7 @@ async def chat_endpoint(
     payload: ChatRequest,
     db: AsyncSession = Depends(get_db),
     member: User = Depends(require_workspace_member),
+    chat_rate_limit: None = Depends(chat_rate_limit),
 ) -> ChatResponse:
     service = RAGChatService(
         retrieval=RetrievalService(provider=create_embedding_provider(), top_k=payload.top_k, reranker=create_reranker()),

@@ -7,8 +7,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.api.deps import get_current_user, get_db
-from backend.models import User, Workspace, WorkspaceMember
+from backend.api.deps import get_current_user, get_db, require_workspace_member
+from backend.models import Conversation, Message, User, Workspace, WorkspaceMember
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 
@@ -52,3 +52,30 @@ async def list_workspaces(user: User = Depends(get_current_user), db: AsyncSessi
     )
     workspaces = result.scalars().all()
     return [_to_read(workspace) for workspace in workspaces]
+
+
+@router.get("/{workspace_id}/usage")
+async def get_workspace_usage(
+    workspace_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    member: User = Depends(require_workspace_member),
+) -> dict:
+    result = await db.execute(
+        select(Message.usage)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Conversation.workspace_id == workspace_id,
+            Conversation.user_id == member.id,
+            Message.role == "assistant",
+        )
+    )
+    totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "requests": 0}
+    for row in result.all():
+        usage = row[0]
+        if not usage:
+            continue
+        totals["prompt_tokens"] += int(usage.get("prompt_tokens") or 0)
+        totals["completion_tokens"] += int(usage.get("completion_tokens") or 0)
+        totals["total_tokens"] += int(usage.get("total_tokens") or 0)
+        totals["requests"] += 1
+    return totals

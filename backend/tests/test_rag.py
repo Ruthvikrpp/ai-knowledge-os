@@ -1,4 +1,5 @@
 import uuid
+from typing import Optional
 
 import pytest
 from sqlalchemy import select
@@ -8,6 +9,7 @@ from backend.services.chat import ChatResponse, RAGChatService
 from backend.services.context import build_context, build_messages, parse_citations
 from backend.services.rerank import NIMReranker, PassthroughReranker, reciprocal_rank_fusion
 from backend.services.retrieval import RetrievedChunk, RetrievalService
+from backend.ai.provider import CompletionResult
 
 
 class FakeRetrieval:
@@ -22,11 +24,12 @@ class FakeRetrieval:
 
 
 class FakeChat:
-    def __init__(self, answer: str) -> None:
+    def __init__(self, answer: str, usage: Optional[dict] = None) -> None:
         self.answer = answer
+        self.usage = usage
 
-    def create_completion(self, messages, temperature: float, max_tokens: int) -> str:
-        return self.answer
+    def create_completion(self, messages, temperature: float, max_tokens: int) -> CompletionResult:
+        return CompletionResult(answer=self.answer, usage=self.usage)
 
 
 def _chunk(document_id, filename: str = "doc.pdf") -> RetrievedChunk:
@@ -122,11 +125,12 @@ async def test_chat_fallback_no_context(db_session, user, workspace) -> None:
     assert response.sources == []
     assert response.citations == []
     assert response.answer
+    assert response.usage is None
 
 
 async def test_chat_flow_persists_messages_and_citations(db_session, user, workspace) -> None:
     retrieval = FakeRetrieval([_chunk(uuid.uuid4(), "doc.pdf")])
-    chat = FakeChat("Answer based on [Source 1: doc.pdf, p. 2] here.")
+    chat = FakeChat("Answer based on [Source 1: doc.pdf, p. 2] here.", usage={"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7})
     service = RAGChatService(retrieval=retrieval, chat=chat, temperature=0.2, max_tokens=1024)
 
     response = await service.answer(
@@ -140,6 +144,7 @@ async def test_chat_flow_persists_messages_and_citations(db_session, user, works
     assert response.answer == "Answer based on [Source 1: doc.pdf, p. 2] here."
     assert len(response.sources) == 1
     assert len(response.citations) == 1
+    assert response.usage == {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}
 
     conversation = (
         (
@@ -157,5 +162,6 @@ async def test_chat_flow_persists_messages_and_citations(db_session, user, works
     assert len(messages) == 2
     assistant = [m for m in messages if m.role == "assistant"][0]
     assert assistant.citations is not None and len(assistant.citations) == 1
+    assert assistant.usage == {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}
     user_msg = [m for m in messages if m.role == "user"][0]
     assert user_msg.content == "what is it?"

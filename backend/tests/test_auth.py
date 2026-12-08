@@ -6,7 +6,7 @@ from httpx import ASGITransport, AsyncClient
 from backend.main import app
 from backend.api.deps import get_db
 from backend.auth import create_access_token
-from backend.models import Conversation, User, Workspace, WorkspaceMember
+from backend.models import Conversation, Message, User, Workspace, WorkspaceMember
 
 from backend.db.session import AsyncSessionLocal
 
@@ -117,3 +117,26 @@ async def test_create_workspace_returns_200(override_get_db, db_session) -> None
         response = await client.post("/workspaces", json={"name": f"New WS {uuid.uuid4().hex[:6]}"}, headers={"Authorization": f"Bearer {token}"})
         assert response.status_code == 200
         assert response.json()["name"]
+
+
+async def test_workspace_usage_endpoint_sums_tokens(override_get_db, db_session) -> None:
+    user = User(id=uuid.uuid4(), email=f"usage-{uuid.uuid4().hex[:8]}@example.com", display_name="Usage User", password_hash="x")
+    db_session.add(user)
+    await db_session.flush()
+    workspace = Workspace(id=uuid.uuid4(), name=f"Usage WS {uuid.uuid4().hex[:6]}")
+    db_session.add(workspace)
+    await db_session.flush()
+    db_session.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
+    await db_session.flush()
+    conversation = Conversation(workspace_id=workspace.id, user_id=user.id, title="Usage Chat")
+    db_session.add(conversation)
+    await db_session.flush()
+    db_session.add(Message(conversation_id=conversation.id, role="assistant", content="answer", citations=None, usage={"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}))
+    await db_session.flush()
+
+    token = create_access_token(user.id)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(f"/workspaces/{workspace.id}/usage", headers={"Authorization": f"Bearer {token}"})
+        assert response.status_code == 200
+        assert response.json()["total_tokens"] == 7
+        assert response.json()["requests"] == 1

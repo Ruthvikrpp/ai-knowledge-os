@@ -1,4 +1,11 @@
-from typing import Protocol, runtime_checkable
+from dataclasses import dataclass
+from typing import Optional, Protocol, runtime_checkable
+
+
+@dataclass(frozen=True)
+class CompletionResult:
+    answer: str
+    usage: Optional[dict] = None
 
 
 @runtime_checkable
@@ -10,6 +17,6 @@ class EmbeddingProvider(Protocol):
 
 @runtime_checkable
 class ChatProvider(Protocol):
-    def create_completion(self, messages: list[dict], temperature: float, max_tokens: int) -> str:
+    def create_completion(self, messages: list[dict], temperature: float, max_tokens: int) -> CompletionResult:
         """Generate a completion from the provided messages."""
         ...

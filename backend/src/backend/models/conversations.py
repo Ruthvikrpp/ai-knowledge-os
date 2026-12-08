@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import DateTime, Enum, ForeignKeyConstraint, String, Text, Uuid, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -38,6 +39,7 @@ class Message(Base):
     role: Mapped[str] = mapped_column(Enum("user", "assistant", "system", name="message_role"), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     citations: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
+    usage: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (

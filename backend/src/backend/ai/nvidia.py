@@ -4,7 +4,7 @@ from typing import Optional
 
 from openai import APIConnectionError, APIError, OpenAI, RateLimitError
 
-from backend.ai.provider import ChatProvider, EmbeddingProvider
+from backend.ai.provider import ChatProvider, CompletionResult, EmbeddingProvider
 
 
 class NVIDIAEmbeddingProvider:
@@ -82,7 +82,7 @@ class NVIDIAChatProvider:
         self.max_retries = max_retries
         self.client = OpenAI(base_url=base_url, api_key=api_key or "missing")
 
-    def create_completion(self, messages: list[dict], temperature: float, max_tokens: int) -> str:
+    def create_completion(self, messages: list[dict], temperature: float, max_tokens: int) -> CompletionResult:
         last_error: Exception | None = None
         for attempt in range(self.max_retries):
             try:
@@ -92,8 +92,17 @@ class NVIDIAChatProvider:
                     temperature=temperature,
                     max_tokens=max_tokens,
                 )
-                content = response.choices[0].message.content
-                return content or ""
+                content = response.choices[0].message.content or ""
+                usage = (
+                    {
+                        "prompt_tokens": int(response.usage.prompt_tokens or 0),
+                        "completion_tokens": int(response.usage.completion_tokens or 0),
+                        "total_tokens": int(response.usage.total_tokens or 0),
+                    }
+                    if response.usage is not None
+                    else None
+                )
+                return CompletionResult(answer=content, usage=usage)
             except (RateLimitError, APIConnectionError, APIError) as error:
                 last_error = error
                 if attempt < self.max_retries - 1:

@@ -18,6 +18,7 @@ class ChatResponse:
     message_id: uuid.UUID
     citations: list[dict]
     sources: list[dict]
+    usage: Optional[dict] = None
 
 
 class RAGChatService:
@@ -90,7 +91,9 @@ class RAGChatService:
 
         context, sources = build_context(chunks)
         messages = build_messages(query=query, context=context, history=[{"role": m.role, "content": m.content} for m in history])
-        answer = self.chat.create_completion(messages, temperature=self.temperature, max_tokens=self.max_tokens)
+        completion = self.chat.create_completion(messages, temperature=self.temperature, max_tokens=self.max_tokens)
+        answer = completion.answer
+        usage = completion.usage
         citations = parse_citations(answer, chunks)
 
         assistant_message = Message(
@@ -98,6 +101,7 @@ class RAGChatService:
             role="assistant",
             content=answer,
             citations=citations,
+            usage=usage,
         )
         db.add(assistant_message)
         await db.flush()
@@ -108,6 +112,7 @@ class RAGChatService:
             message_id=assistant_message.id,
             citations=citations,
             sources=sources,
+            usage=usage,
         )
         await db.commit()
         return response
