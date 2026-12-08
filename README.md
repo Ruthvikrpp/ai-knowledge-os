@@ -8,12 +8,12 @@ KnowledgeOS lets users upload documents (PDF/DOCX/Markdown), automatically build
 
 ## Features
 
-- **Hybrid retrieval** — pgvector cosine vector search fused with PostgreSQL full-text (tsvector) search via Reciprocal Rank Fusion (RRF, k=60), then reranked (NVIDIA NIM reranker with deterministic fallback).
-- **Grounded chat** — answers are generated from retrieved chunks only; citations map answers back to source documents/chunks.
-- **Background ingestion** — uploads return `202 Accepted`; FastAPI background tasks (isolated DB session per task) chunk + embed + store documents; failures persist `status="failed"`.
-- **Usage tracking** — token usage (LLM + embeddings) recorded per chat turn/ingestion, exposed via `GET /workspaces/{ws}/usage`.
-- **Security & multi-tenancy** — JWT auth (bcrypt), workspace-scoped resources, cross-workspace access returns 403, upload validation (MIME/size/path-traversal), rate limits on auth and chat.
-- **Observability** — JSON request-logging middleware (request_id, method, path, status, duration_ms, workspace_id), enhanced `/health` (DB + pgvector checks).
+- **Hybrid retrieval**: pgvector cosine vector search fused with PostgreSQL full-text (tsvector) search via Reciprocal Rank Fusion (RRF, k=60), then reranked (NVIDIA NIM reranker with deterministic fallback).
+- **Grounded chat**: answers are generated from retrieved chunks only; citations map answers back to source documents/chunks.
+- **Background ingestion**: uploads return `202 Accepted`; FastAPI background tasks (isolated DB session per task) chunk + embed + store documents; failures persist `status="failed"`.
+- **Usage tracking**: token usage (LLM + embeddings) recorded per chat turn/ingestion, exposed via `GET /workspaces/{ws}/usage`.
+- **Security & multi-tenancy**: JWT auth (bcrypt), workspace-scoped resources, cross-workspace access returns 403, upload validation (MIME/size/path-traversal), rate limits on auth and chat.
+- **Observability**: JSON request-logging middleware (request_id, method, path, status, duration_ms, workspace_id), enhanced `/health` (DB + pgvector checks).
 
 ## Tech Stack
 
@@ -92,24 +92,24 @@ pnpm run dev
 
 Environment variables (root `.env`):
 
-- Database: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` (or `DATABASE_URL`)
-- Auth: `JWT_SECRET`, `JWT_EXPIRE_MINUTES`, `DEV_USER_ID`
-- CORS: `CORS_ORIGINS`
-- NVIDIA NIM: `NVIDIA_API_KEY`, `NVIDIA_BASE_URL`, `NVIDIA_EMBEDDING_MODEL`, `NVIDIA_EMBEDDING_DIMENSIONS`, `NVIDIA_CHAT_MODEL`
-- RAG: `RAG_TOP_K`, `RAG_CONTEXT_MAX_CHARS`
-- Chat: `CHAT_TEMPERATURE`, `CHAT_MAX_TOKENS`
-- Rerank: `RERANK_ENABLED`, `RERANK_TOP_N`
-- Rate limits: `RATE_LIMIT_LOGIN_PER_MINUTE` (default 10), `RATE_LIMIT_CHAT_PER_MINUTE` (default 20)
-- Storage: `STORAGE_DIR`
+- **Database**: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` (or `DATABASE_URL`)
+- **Auth**: `JWT_SECRET`, `JWT_EXPIRE_MINUTES`, `DEV_USER_ID`
+- **CORS**: `CORS_ORIGINS`
+- **NVIDIA NIM**: `NVIDIA_API_KEY`, `NVIDIA_BASE_URL`, `NVIDIA_EMBEDDING_MODEL`, `NVIDIA_EMBEDDING_DIMENSIONS`, `NVIDIA_CHAT_MODEL`
+- **RAG**: `RAG_TOP_K`, `RAG_CONTEXT_MAX_CHARS`
+- **Chat**: `CHAT_TEMPERATURE`, `CHAT_MAX_TOKENS`
+- **Rerank**: `RERANK_ENABLED`, `RERANK_TOP_N`
+- **Rate limits**: `RATE_LIMIT_LOGIN_PER_MINUTE` (default 10), `RATE_LIMIT_CHAT_PER_MINUTE` (default 20)
+- **Storage**: `STORAGE_DIR`
 
 ## API Highlights
 
-- `POST /auth/register`, `POST /auth/login` — JWT auth
-- `GET /auth/me` — current user
-- `POST /workspaces` — create workspace; `GET /workspaces/{ws}/usage` — token usage summary
-- `POST /workspaces/{ws}/documents` — upload (multipart; PDF/DOCX/MD; max 20 MB) → `202 Accepted` (background processing)
-- `POST /workspaces/{ws}/chat` — body `{ "query": "...", "conversation_id": "...", "top_k": 5 }`; returns answer + citations + usage
-- `POST /workspaces/{ws}/search` — hybrid search (vector + tsvector + RRF + rerank)
+- `POST /auth/register`, `POST /auth/login`: JWT auth
+- `GET /auth/me`: current user
+- `POST /workspaces`: create workspace; `GET /workspaces/{ws}/usage`: token usage summary
+- `POST /workspaces/{ws}/documents`: upload (multipart; PDF/DOCX/MD; max 20 MB) → `202 Accepted` (background processing)
+- `POST /workspaces/{ws}/chat`: body `{ "query": "...", "conversation_id": "...", "top_k": 5 }`; returns answer + citations + usage
+- `POST /workspaces/{ws}/search`: hybrid search (vector + tsvector + RRF + rerank)
 - `GET /workspaces/{ws}/conversations`, `GET .../conversations/{id}`, `DELETE .../conversations/{id}`
 
 ## Database migrations
