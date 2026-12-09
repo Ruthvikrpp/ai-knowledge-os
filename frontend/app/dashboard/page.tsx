@@ -93,16 +93,17 @@ export default function DashboardPage() {
       </header>
       <section className="flex flex-1 flex-col gap-4 p-6">
         <h2 className="text-xl font-semibold">Dashboard</h2>
-        {workspaces.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          {workspaces.length === 0 ? (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">A workspace is a dedicated place for your documents and knowledge. Create one to upload documents.</p>
+          ) : null}
           <WorkspaceSwitcher
             workspaces={workspaces}
             activeId={activeWorkspace?.id ?? null}
             onSelect={setActiveWorkspaceId}
             onCreate={handleWorkspaceCreated}
           />
-        ) : (
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">No workspaces yet. Create one to upload documents.</p>
-        )}
+        </div>
         {activeWorkspace ? (
           <>
             <DocumentUpload key={`upload-${activeWorkspace.id}`} workspaceId={activeWorkspace.id} onUploaded={(document) => setDocuments((prev) => [document, ...prev])} />
