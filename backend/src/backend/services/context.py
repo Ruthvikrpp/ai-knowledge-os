@@ -55,19 +55,22 @@ def build_messages(query: str, context: str, history: list[dict]) -> list[dict]:
 
 def parse_citations(answer: str, chunks: list[RetrievedChunk]) -> list[dict]:
     citations: list[dict] = []
-    for marker in re.findall(r"\[Source (\d+):[^\]]*\]", answer or ""):
+    seen: set[int] = set()
+    for marker in re.findall(r"\[(?:Source\s*)?(\d+)(?:\s*:[^\]]*)?\]", answer or ""):
         index = int(marker) - 1
-        if 0 <= index < len(chunks):
-            chunk = chunks[index]
-            citations.append(
-                {
-                    "document_id": str(chunk.document_id),
-                    "document_filename": chunk.document_filename,
-                    "chunk_id": str(chunk.chunk_id),
-                    "chunk_index": chunk.chunk_index,
-                    "page_number": chunk.page_number,
-                    "score": chunk.similarity_score,
-                    "excerpt": chunk.content[:512],
-                }
-            )
+        if index in seen or not (0 <= index < len(chunks)):
+            continue
+        seen.add(index)
+        chunk = chunks[index]
+        citations.append(
+            {
+                "document_id": str(chunk.document_id),
+                "document_filename": chunk.document_filename,
+                "chunk_id": str(chunk.chunk_id),
+                "chunk_index": chunk.chunk_index,
+                "page_number": chunk.page_number,
+                "score": chunk.similarity_score,
+                "excerpt": chunk.content[:512],
+            }
+        )
     return citations

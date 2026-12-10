@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api-client";
 import type { DocumentRead } from "@/lib/types";
 
@@ -16,22 +16,29 @@ interface Props {
 
 export default function DocumentList({ workspaceId, documents, onChange, onDelete }: Props) {
   const hasActive = documents.some((document) => ACTIVE_STATUSES.includes(document.status));
+  const [refreshError, setRefreshError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!hasActive) return;
     const interval = setInterval(async () => {
-      const updated = await apiFetch<DocumentRead[]>(`/workspaces/${workspaceId}/documents`);
-      onChange(updated);
+      try {
+        const updated = await apiFetch<DocumentRead[]>(`/workspaces/${workspaceId}/documents`);
+        onChange(updated);
+        setRefreshError(null);
+      } catch {
+        setRefreshError("failed to refresh document status");
+      }
     }, 3000);
     return () => clearInterval(interval);
   }, [hasActive, workspaceId, onChange]);
 
-  if (documents.length === 0) {
-    return <p className="text-sm text-zinc-600 dark:text-zinc-400">No documents yet. Upload one above.</p>;
-  }
-
   return (
-    <ul className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2">
+      {refreshError ? <p className="text-sm text-red-600">{refreshError}</p> : null}
+      {documents.length === 0 ? (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">No documents yet. Upload one above.</p>
+      ) : null}
+      <ul className="flex flex-col gap-2">
       {documents.map((document) => (
         <li key={document.id} className="flex items-center justify-between rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
           <div className="flex flex-col">
@@ -58,6 +65,7 @@ export default function DocumentList({ workspaceId, documents, onChange, onDelet
           </div>
         </li>
       ))}
-    </ul>
+      </ul>
+    </div>
   );
 }

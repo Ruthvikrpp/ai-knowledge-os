@@ -10,7 +10,7 @@ import ChatThread from "@/components/ChatThread";
 
 export default function ChatWorkspace({ workspaceId }: { workspaceId: string }) {
   const router = useRouter();
-  const { user, ready } = useAuth();
+  const { user, ready, logout } = useAuth();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
@@ -26,7 +26,10 @@ export default function ChatWorkspace({ workspaceId }: { workspaceId: string }) 
     if (!user) return;
     apiFetch<Conversation[]>(`/workspaces/${workspaceId}/conversations`)
       .then(setConversations)
-      .catch(() => setConversations([]));
+      .catch((err) => {
+        setConversations([]);
+        setError(err instanceof Error ? err.message : "failed to load conversations");
+      });
   }, [user, workspaceId]);
 
   const conversation = activeConversationId ? activeConversation : null;
@@ -64,11 +67,15 @@ export default function ChatWorkspace({ workspaceId }: { workspaceId: string }) 
   }
 
   async function handleDeleteConversation(id: string) {
-    await apiFetch(`/workspaces/${workspaceId}/conversations/${id}`, { method: "DELETE" });
-    if (id === activeConversationId) {
-      setActiveConversationId(null);
+    try {
+      await apiFetch(`/workspaces/${workspaceId}/conversations/${id}`, { method: "DELETE" });
+      if (id === activeConversationId) {
+        setActiveConversationId(null);
+      }
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "failed to delete conversation");
     }
-    setConversations((prev) => prev.filter((c) => c.id !== id));
   }
 
   if (!ready) {
@@ -85,9 +92,21 @@ export default function ChatWorkspace({ workspaceId }: { workspaceId: string }) 
     <main className="flex min-h-full flex-col bg-zinc-50 dark:bg-black">
       <header className="flex items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
         <h1 className="text-lg font-semibold">KnowledgeOS</h1>
-        <button className="rounded-full border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700" type="button" onClick={() => router.push("/dashboard")}>
-          Back to dashboard
-        </button>
+        <div className="flex items-center gap-4">
+          <button className="rounded-full border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700" type="button" onClick={() => router.push("/dashboard")}>
+            Back to dashboard
+          </button>
+          <button
+            className="rounded-full border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700"
+            type="button"
+            onClick={() => {
+              logout();
+              router.push("/login");
+            }}
+          >
+            Sign out
+          </button>
+        </div>
       </header>
       <div className="flex flex-1">
         <ChatSidebar conversations={conversations} activeId={activeConversationId} onSelect={setActiveConversationId} onDelete={handleDeleteConversation} />

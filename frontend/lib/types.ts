@@ -37,6 +37,24 @@ export interface Citation {
 
 export type Source = Citation;
 
+export interface WorkspaceUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  requests: number;
+}
+
+export interface SearchResult {
+  chunk_id: string;
+  document_id: string;
+  document_filename: string;
+  chunk_index: number;
+  page_number: number | null;
+  content: string;
+  similarity_score: number;
+  metadata: Record<string, unknown> | null;
+}
+
 export interface ChatResponse {
   answer: string;
   conversation_id: string;

@@ -14,7 +14,7 @@ class NVIDIAEmbeddingProvider:
         self,
         base_url: str = "https://integrate.api.nvidia.com/v1",
         api_key: Optional[str] = None,
-        model: str = "nvidia/llama-3.2-nv-embedqa-1b-v2",
+        model: str = "nvidia/nemotron-3.5-embed-1b",
         dimensions: int = 1536,
         max_retries: int = 3,
         batch_size: int = 32,
@@ -34,8 +34,8 @@ class NVIDIAEmbeddingProvider:
                 response = self.client.embeddings.create(
                     model=self.model,
                     input=batch,
-                    input_type=input_type,
                     dimensions=self.dimensions,
+                    extra_body={"input_type": input_type},
                 )
                 vectors = [list(item.embedding) for item in response.data]
                 if len(vectors) != len(batch):
@@ -47,9 +47,9 @@ class NVIDIAEmbeddingProvider:
                         )
                 usage = (
                     {
-                        "prompt_tokens": int(response.usage.prompt_tokens or 0),
-                        "completion_tokens": int(response.usage.completion_tokens or 0),
-                        "total_tokens": int(response.usage.total_tokens or 0),
+                        "prompt_tokens": int(getattr(response.usage, "prompt_tokens", 0) or 0),
+                        "completion_tokens": int(getattr(response.usage, "completion_tokens", 0) or 0),
+                        "total_tokens": int(getattr(response.usage, "total_tokens", 0) or 0),
                     }
                     if response.usage is not None
                     else None
@@ -84,7 +84,7 @@ class NVIDIAChatProvider:
         self,
         base_url: str = "https://integrate.api.nvidia.com/v1",
         api_key: Optional[str] = None,
-        model: str = "meta/llama-3.3-70b-instruct",
+        model: str = "nvidia/nemotron-3.5-bolt-e4b",
         temperature: float = 0.2,
         max_tokens: int = 1024,
         max_retries: int = 3,
@@ -110,9 +110,9 @@ class NVIDIAChatProvider:
                 content = response.choices[0].message.content or ""
                 usage = (
                     {
-                        "prompt_tokens": int(response.usage.prompt_tokens or 0),
-                        "completion_tokens": int(response.usage.completion_tokens or 0),
-                        "total_tokens": int(response.usage.total_tokens or 0),
+                        "prompt_tokens": int(getattr(response.usage, "prompt_tokens", 0) or 0),
+                        "completion_tokens": int(getattr(response.usage, "completion_tokens", 0) or 0),
+                        "total_tokens": int(getattr(response.usage, "total_tokens", 0) or 0),
                     }
                     if response.usage is not None
                     else None
@@ -132,7 +132,7 @@ def create_embedding_provider() -> EmbeddingProvider:
     return NVIDIAEmbeddingProvider(
         base_url=os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"),
         api_key=api_key,
-        model=os.getenv("NVIDIA_EMBEDDING_MODEL", "nvidia/llama-3.2-nv-embedqa-1b-v2"),
+        model=os.getenv("NVIDIA_EMBEDDING_MODEL", "nvidia/nemotron-3.5-embed-1b"),
         dimensions=int(os.getenv("NVIDIA_EMBEDDING_DIMENSIONS", "1536")),
     )
 
@@ -144,7 +144,7 @@ def create_chat_provider() -> ChatProvider:
     return NVIDIAChatProvider(
         base_url=os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"),
         api_key=api_key,
-        model=os.getenv("NVIDIA_CHAT_MODEL", "meta/llama-3.3-70b-instruct"),
+        model=os.getenv("NVIDIA_CHAT_MODEL", "nvidia/nemotron-3.5-bolt-e4b"),
         temperature=float(os.getenv("CHAT_TEMPERATURE", "0.2")),
         max_tokens=int(os.getenv("CHAT_MAX_TOKENS", "1024")),
     )

@@ -14,9 +14,16 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 JWT_ALGORITHM = "HS256"
 
+DEV_JWT_SECRET = "dev-local-jwt-secret-change-me"
+
 
 def _jwt_secret() -> str:
-    return os.getenv("JWT_SECRET", "dev-local-jwt-secret-change-me")
+    secret = os.getenv("JWT_SECRET")
+    if secret:
+        return secret
+    if os.getenv("ENVIRONMENT", "development").strip().lower() == "production":
+        raise RuntimeError("JWT_SECRET must be set")
+    return DEV_JWT_SECRET
 
 
 def _jwt_expiry_minutes() -> int:

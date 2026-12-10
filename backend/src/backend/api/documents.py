@@ -34,11 +34,14 @@ async def process_document_task(document_id: uuid.UUID) -> None:
             service = DocumentIngestionService(provider=create_embedding_provider(), storage_dir=str(storage.STORAGE_DIR))
             await service.process(session, document=document, file_data=file_data)
         except Exception as error:
-            document.status = "failed"
-            document.error = f"task_failed: {type(error).__name__}"
-            await session.flush()
-            await session.commit()
-            storage.delete_file(document.storage_path)
+            await session.rollback()
+            current = (await session.execute(select(Document).where(Document.id == document_id))).scalar_one_or_none()
+            if current is not None:
+                if current.status != "failed":
+                    current.status = "failed"
+                    current.error = f"task_failed: {type(error).__name__}"
+                    await session.commit()
+                storage.delete_file(current.storage_path)
             raise
 
 
@@ -77,6 +80,7 @@ def _to_read(document: Document) -> DocumentRead:
 @router.post("", response_model=DocumentRead, status_code=202)
 async def upload_document(
     workspace_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
     member: User = Depends(require_workspace_member),
@@ -106,9 +110,8 @@ async def upload_document(
     )
     db.add(document)
     await db.flush()
-    background_tasks = BackgroundTasks()
-    background_tasks.add_task(process_document_task, document.id)
     await db.commit()
+    background_tasks.add_task(process_document_task, document.id)
     return _to_read(document)
 
 

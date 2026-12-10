@@ -29,6 +29,7 @@ interface ApiFetchOptions {
   method?: string;
   body?: unknown;
   formData?: FormData;
+  params?: Record<string, string | number | boolean | undefined>;
 }
 
 export async function apiFetch<T>(path: string, init?: ApiFetchOptions): Promise<T> {
@@ -44,7 +45,10 @@ export async function apiFetch<T>(path: string, init?: ApiFetchOptions): Promise
     body = JSON.stringify(init.body);
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
+  const queryString = init?.params
+    ? `?${new URLSearchParams(Object.entries(init.params).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]))}`
+    : "";
+  const response = await fetch(`${API_BASE}${path}${queryString}`, {
     method: init?.method ?? "GET",
     headers,
     body,

@@ -46,7 +46,16 @@ export default function DocumentUpload({ workspaceId, onUploaded }: Props) {
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="rounded-2xl border border-dashed border-zinc-300 p-8 text-center dark:border-zinc-700" onClick={() => inputRef.current?.click()}>
+      <div
+        className="rounded-2xl border border-dashed border-zinc-300 p-8 text-center dark:border-zinc-700"
+        onClick={() => inputRef.current?.click()}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          const file = event.dataTransfer.files?.[0];
+          if (file) void upload(file);
+        }}
+      >
         <p className="text-sm text-zinc-600 dark:text-zinc-400">Drag &amp; drop files here or click to browse</p>
         <p className="mt-1 text-xs text-zinc-500">PDF, DOCX or MD up to 20MB</p>
         <input

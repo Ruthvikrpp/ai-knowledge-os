@@ -56,6 +56,8 @@ async def chat_endpoint(
         )
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(status_code=502, detail="knowledge service unavailable") from error
 
 
 @router.get("/conversations")
@@ -192,7 +194,10 @@ async def search_chunks(
     member: User = Depends(require_workspace_member),
 ) -> list[dict]:
     retrieval = RetrievalService(provider=create_embedding_provider(), top_k=top_k, reranker=create_reranker())
-    chunks, _ = await retrieval.search(db, workspace_id=workspace_id, query=query)
+    try:
+        chunks, _ = await retrieval.search(db, workspace_id=workspace_id, query=query)
+    except RuntimeError as error:
+        raise HTTPException(status_code=502, detail="knowledge service unavailable") from error
     return [
         {
             "chunk_id": str(chunk.chunk_id),

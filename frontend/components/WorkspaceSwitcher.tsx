@@ -9,12 +9,19 @@ interface Props {
   activeId: string | null;
   onSelect: (id: string) => void;
   onCreate: (workspace: Workspace) => void;
+  onRename?: (workspace: Workspace) => void;
+  onDelete?: (id: string) => void;
 }
 
-export default function WorkspaceSwitcher({ workspaces, activeId, onSelect, onCreate }: Props) {
+export default function WorkspaceSwitcher({ workspaces, activeId, onSelect, onCreate, onRename, onDelete }: Props) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [savingRename, setSavingRename] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
+
+  const activeWorkspace = workspaces.find((workspace) => workspace.id === activeId) ?? null;
 
   async function handleCreate() {
     const trimmed = name.trim();
@@ -32,8 +39,38 @@ export default function WorkspaceSwitcher({ workspaces, activeId, onSelect, onCr
     }
   }
 
+  async function handleRename() {
+    const trimmed = renameValue.trim();
+    if (!trimmed || !activeWorkspace || savingRename) return;
+    setSavingRename(true);
+    setError(null);
+    try {
+      const updated = await apiFetch<Workspace>(`/workspaces/${activeWorkspace.id}`, { method: "PATCH", body: { name: trimmed } });
+      onRename?.(updated);
+      setRenaming(false);
+      setRenameValue("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "failed to rename workspace");
+    } finally {
+      setSavingRename(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!activeWorkspace) return;
+    const confirmed = window.confirm(`Delete workspace "${activeWorkspace.name}"? This permanently deletes its documents and conversations.`);
+    if (!confirmed) return;
+    setError(null);
+    try {
+      await apiFetch(`/workspaces/${activeWorkspace.id}`, { method: "DELETE" });
+      onDelete?.(activeWorkspace.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "failed to delete workspace");
+    }
+  }
+
   return (
-    <>
+    <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <select
           className="rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-700"
@@ -62,7 +99,57 @@ export default function WorkspaceSwitcher({ workspaces, activeId, onSelect, onCr
           {creating ? "Creating..." : "Create"}
         </button>
       </div>
+      {activeWorkspace ? (
+        <div className="flex items-center gap-2">
+          {renaming ? (
+            <>
+              <input
+                className="w-56 rounded-lg border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700"
+                value={renameValue}
+                onChange={(e) => setRenameValue(e.target.value)}
+                placeholder="Workspace name"
+              />
+              <button
+                className="rounded-full bg-zinc-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                type="button"
+                onClick={handleRename}
+                disabled={savingRename || !renameValue.trim()}
+              >
+                {savingRename ? "Saving..." : "Save"}
+              </button>
+              <button
+                className="rounded-full border border-zinc-300 px-4 py-2 text-sm font-medium dark:border-zinc-700"
+                type="button"
+                onClick={() => {
+                  setRenaming(false);
+                  setRenameValue("");
+                }}
+              >
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button
+              className="rounded-full border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700"
+              type="button"
+              onClick={() => {
+                setRenaming(true);
+                setRenameValue(activeWorkspace.name);
+              }}
+            >
+              Rename
+            </button>
+          )}
+          <button
+            className="rounded-full border border-red-300 px-3 py-1.5 text-sm text-red-700 dark:border-red-900 dark:text-red-400"
+            type="button"
+            onClick={handleDelete}
+          >
+            Delete
+          </button>
+        </div>
+      ) : null}
       {error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
-    </>
+    </div>
   );
 }

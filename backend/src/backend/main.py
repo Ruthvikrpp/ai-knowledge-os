@@ -1,9 +1,10 @@
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api.auth import router as auth_router
@@ -11,9 +12,26 @@ from backend.api.chat import router as chat_router
 from backend.api.deps import get_db
 from backend.api.documents import router as documents_router
 from backend.api.workspaces import router as workspaces_router
+from backend.db.session import AsyncSessionLocal
 from backend.middleware.logging import RequestLoggingMiddleware
+from backend.models import Document
 
-app = FastAPI(title="KnowledgeOS")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Background ingestion does not survive a restart. Mark interrupted uploads as failed
+    # instead of leaving them pending forever.
+    async with AsyncSessionLocal() as session:
+        await session.execute(
+            update(Document)
+            .where(Document.status.in_(("pending", "processing")))
+            .values(status="failed", error="ingestion_interrupted: server restarted before processing completed")
+        )
+        await session.commit()
+    yield
+
+
+app = FastAPI(title="KnowledgeOS", lifespan=lifespan)
 
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(

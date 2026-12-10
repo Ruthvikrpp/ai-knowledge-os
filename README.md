@@ -10,7 +10,7 @@ KnowledgeOS lets users upload documents (PDF/DOCX/Markdown), automatically build
 
 - **Hybrid retrieval**: pgvector cosine vector search fused with PostgreSQL full-text (tsvector) search via Reciprocal Rank Fusion (RRF, k=60), then reranked (NVIDIA NIM reranker with deterministic fallback).
 - **Grounded chat**: answers are generated from retrieved chunks only; citations map answers back to source documents/chunks.
-- **Background ingestion**: uploads return `202 Accepted`; FastAPI background tasks (isolated DB session per task) chunk + embed + store documents; failures persist `status="failed"`.
+- **Background ingestion**: uploads return `202 Accepted`; FastAPI background tasks (isolated DB session per task) chunk + embed + store documents. Failures persist `status="failed"` with a safe error; uploads interrupted by a restart are marked failed on startup instead of staying `pending` forever.
 - **Usage tracking**: token usage (LLM + embeddings) recorded per chat turn/ingestion, exposed via `GET /workspaces/{ws}/usage`.
 - **Security & multi-tenancy**: JWT auth (bcrypt), workspace-scoped resources, cross-workspace access returns 403, upload validation (MIME/size/path-traversal), rate limits on auth and chat.
 - **Observability**: JSON request-logging middleware (request_id, method, path, status, duration_ms, workspace_id), enhanced `/health` (DB + pgvector checks).
@@ -35,9 +35,9 @@ sequenceDiagram
     U->>F: Upload PDF/DOCX/MD
     F->>B: POST /workspaces/{ws}/documents (multipart)
     B->>B: Validate filename / MIME / size
-    B->>DB: Insert Document (status=processing)
-    B->>B: Background task: chunk + embed + store
-    B->>DB: Update status=completed
+    B->>DB: Insert Document (status=pending)
+    B->>B: Background task: status=processing, chunk + embed + store
+    B->>DB: Update status=completed (or failed + error)
 ```
 
 ### Hybrid retrieval + reranking
@@ -93,14 +93,35 @@ pnpm run dev
 Environment variables (root `.env`):
 
 - **Database**: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` (or `DATABASE_URL`)
-- **Auth**: `JWT_SECRET`, `JWT_EXPIRE_MINUTES`, `DEV_USER_ID`
+- **Auth**: `JWT_SECRET` (required in production; local dev fallback), `JWT_EXPIRE_MINUTES`, `DEV_USER_ID`
+- **Runtime**: `ENVIRONMENT` (default `development`; set to `production` in production deployments)
 - **CORS**: `CORS_ORIGINS`
-- **NVIDIA NIM**: `NVIDIA_API_KEY`, `NVIDIA_BASE_URL`, `NVIDIA_EMBEDDING_MODEL`, `NVIDIA_EMBEDDING_DIMENSIONS`, `NVIDIA_CHAT_MODEL`
+- **NVIDIA NIM**: `NVIDIA_API_KEY`, `NVIDIA_BASE_URL`, `NVIDIA_EMBEDDING_MODEL` (default `nvidia/nemotron-3.5-embed-1b`), `NVIDIA_EMBEDDING_DIMENSIONS` (default `1536`), `NVIDIA_CHAT_MODEL` (default `nvidia/nemotron-3.5-bolt-e4b`)
 - **RAG**: `RAG_TOP_K`, `RAG_CONTEXT_MAX_CHARS`
 - **Chat**: `CHAT_TEMPERATURE`, `CHAT_MAX_TOKENS`
 - **Rerank**: `RERANK_ENABLED`, `RERANK_TOP_N`
 - **Rate limits**: `RATE_LIMIT_LOGIN_PER_MINUTE` (default 10), `RATE_LIMIT_CHAT_PER_MINUTE` (default 20)
 - **Storage**: `STORAGE_DIR`
+
+### Provider models
+
+KnowledgeOS uses the NVIDIA NIM OpenAI-compatible API. Defaults are verified against the live NIM catalog:
+
+- Embeddings: `nvidia/nemotron-3.5-embed-1b`, `input_type=passage|query`, `dimensions=1536`
+- Chat: `nvidia/nemotron-3.5-bolt-e4b`
+
+Check the key and models without touching application data:
+
+```bash
+curl -s https://integrate.api.nvidia.com/v1/models -H "Authorization: Bearer $NVIDIA_API_KEY" | head
+curl -s https://integrate.api.nvidia.com/v1/embeddings \
+  -H "Content-Type: application/json" -H "Authorization: Bearer $NVIDIA_API_KEY" \
+  -d '{"model":"nvidia/nemotron-3.5-embed-1b","input":["ping"],"input_type":"query","dimensions":1536}'
+```
+
+NVIDIA retires models on a schedule; a `410 Gone` means the configured model ID is no longer served. Override `NVIDIA_EMBEDDING_MODEL`, `NVIDIA_CHAT_MODEL`, and `NVIDIA_EMBEDDING_DIMENSIONS` in `.env` to switch, then re-upload documents.
+
+The embedding model is part of the vector contract. Chunks embedded with a different (for example retired) model remain in the database and are still searchable via full-text search, but their cosine similarity against new query vectors is not meaningful. There is no automatic re-embedding: re-upload the source documents to rebuild their vectors with the current model.
 
 ## API Highlights
 
@@ -120,6 +141,15 @@ uv run alembic upgrade head
 uv run alembic current
 uv run alembic history
 ```
+
+## Troubleshooting
+
+- `410 Gone` from NVIDIA NIM: the configured model was retired. List current models, set `NVIDIA_EMBEDDING_MODEL` / `NVIDIA_CHAT_MODEL`, and re-upload documents.
+- Document stuck `pending`/`processing` after a restart: the backend marks interrupted uploads `failed` with `ingestion_interrupted` on the next startup. Re-upload the file.
+- Document `failed`: the document row shows a safe error such as `ingestion_failed: UnsupportedFileError`; the backend log has the underlying cause.
+- `/health` returns 503: inspect `checks.database` and `checks.pgvector`.
+- Chat or search returns `502 knowledge service unavailable`: the embedding or chat provider is unavailable or misconfigured. Verify `NVIDIA_API_KEY`, `NVIDIA_BASE_URL`, and the model IDs.
+- Production auth fails to start: `ENVIRONMENT=production` requires a non-empty `JWT_SECRET`.
 
 ## Tests
 

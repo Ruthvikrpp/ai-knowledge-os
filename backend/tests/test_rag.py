@@ -71,6 +71,12 @@ def test_parse_citations_maps_markers() -> None:
     assert citations[0]["document_filename"] == "doc.pdf"
 
 
+def test_parse_citations_accepts_numeric_and_short_markers() -> None:
+    answer = "Crew was Armstrong [1]. Launch date [Source 2] is confirmed. Repeated [1]."
+    citations = parse_citations(answer, [_chunk(uuid.uuid4(), "doc.pdf"), _chunk(uuid.uuid4(), "other.pdf")])
+    assert [citation["document_filename"] for citation in citations] == ["doc.pdf", "other.pdf"]
+
+
 def test_reciprocal_rank_fusion_orders_by_overlap() -> None:
     first = _chunk(uuid.uuid4(), "one.pdf")
     second = _chunk(uuid.uuid4(), "two.pdf")
