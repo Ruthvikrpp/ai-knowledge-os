@@ -1,5 +1,6 @@
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import select
@@ -73,14 +74,17 @@ class RAGChatService:
             db.add(conversation)
             await db.flush()
 
-        user_message = Message(conversation_id=conversation.id, role="user", content=query)
+        # Explicit timestamps keep user/assistant ordering when both rows share a transaction.
+        user_message = Message(
+            conversation_id=conversation.id, role="user", content=query, created_at=datetime.now(timezone.utc)
+        )
         db.add(user_message)
         await db.flush()
 
         history = (
             (
                 await db.execute(
-                    select(Message).where(Message.conversation_id == conversation.id).order_by(Message.created_at, Message.id)
+                    select(Message).where(Message.conversation_id == conversation.id).order_by(Message.created_at, Message.role, Message.id)
                 )
             )
             .scalars()
@@ -103,6 +107,7 @@ class RAGChatService:
             content=answer,
             citations=citations,
             usage=usage,
+            created_at=datetime.now(timezone.utc),
         )
         db.add(assistant_message)
         await db.flush()

@@ -77,7 +77,7 @@ async def list_conversations(
         messages = (
             (
                 await db.execute(
-                    select(Message).where(Message.conversation_id == conversation.id).order_by(Message.created_at, Message.id)
+                    select(Message).where(Message.conversation_id == conversation.id).order_by(Message.created_at, Message.role, Message.id)
                 )
             )
             .scalars()
@@ -131,7 +131,7 @@ async def get_conversation(
     messages = (
         (
             await db.execute(
-                select(Message).where(Message.conversation_id == conversation.id).order_by(Message.created_at, Message.id)
+                select(Message).where(Message.conversation_id == conversation.id).order_by(Message.created_at, Message.role, Message.id)
             )
         )
         .scalars()
