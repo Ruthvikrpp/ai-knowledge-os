@@ -18,7 +18,6 @@ from backend.services.ingestion import DocumentIngestionService
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/documents", tags=["documents"])
 
-DEV_USER_EMAIL = "dev@knowledgeos.local"
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".md"}
 ALLOWED_MIME_TYPES = {"application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/markdown", "text/plain"}

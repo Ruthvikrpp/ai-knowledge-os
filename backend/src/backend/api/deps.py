@@ -12,13 +12,7 @@ from backend.db.session import AsyncSessionLocal
 from backend.middleware.rate_limit import rate_limit
 from backend.models import User, WorkspaceMember
 
-DEV_USER_ID = uuid.UUID(os.getenv("DEV_USER_ID", "11111111-1111-1111-1111-111111111111"))
-
 bearer_scheme = HTTPBearer(auto_error=False)
-
-
-async def get_dev_user_id() -> uuid.UUID:
-    return DEV_USER_ID
 
 
 async def get_db() -> AsyncIterator[AsyncSession]:

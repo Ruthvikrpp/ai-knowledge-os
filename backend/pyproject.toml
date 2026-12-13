@@ -1,10 +1,10 @@
 [project]
 name = "backend"
 version = "0.1.0"
-description = "Add your description here"
+description = "KnowledgeOS backend: FastAPI, pgvector, and RAG services"
 readme = "README.md"
 authors = [
-    { name = "Ruthvik", email = "ruthvikrp853@gmail.com" }
+    { name = "Ruthvik" }
 ]
 requires-python = ">=3.13"
 dependencies = [
