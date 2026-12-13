@@ -1,53 +1,32 @@
 # KnowledgeOS
 
-KnowledgeOS is a self-hosted knowledge base that turns your documents into a searchable, citable answer engine. Upload PDF, DOCX, or Markdown files, then ask questions in plain language. Every answer is generated only from your documents and links back to the chunk it came from.
+KnowledgeOS is a self-hosted knowledge base that answers questions from uploaded documents. It extracts text from PDF, DOCX, and Markdown files, stores chunk embeddings in PostgreSQL through pgvector, and generates answers grounded in the retrieved content. Each answer includes citations to the source document and page.
 
-Built with Next.js, FastAPI, PostgreSQL, and pgvector. It runs as a three-service Docker Compose stack and works with any OpenAI-compatible model server.
-
-## Contents
-
-- [Features](#features)
-- [How it works](#how-it-works)
-- [Architecture](#architecture)
-- [RAG techniques used](#rag-techniques-used)
-- [Tech stack and why](#tech-stack-and-why)
-- [Project structure](#project-structure)
-- [Getting started](#getting-started)
-- [Choosing an AI provider](#choosing-an-ai-provider)
-- [Configuration](#configuration)
-- [API reference](#api-reference)
-- [Database migrations](#database-migrations)
-- [Testing](#testing)
-- [Security model](#security-model)
-- [Troubleshooting](#troubleshooting)
-- [Limitations and next steps](#limitations-and-next-steps)
+The application is a three-service stack: a Next.js frontend, a FastAPI backend, and PostgreSQL with pgvector, all run through Docker Compose. The AI layer defaults to NVIDIA NIM and supports any OpenAI-compatible endpoint, including OpenAI, Ollama, vLLM, and LM Studio.
 
 ## Features
 
-- **Document ingestion**: upload PDF, DOCX, and Markdown up to 20 MB. Text is extracted, chunked, embedded, and stored asynchronously.
-- **Hybrid retrieval**: combine pgvector cosine similarity with PostgreSQL full-text search, then fuse the two ranked lists with Reciprocal Rank Fusion.
-- **Grounded answers**: the model receives only retrieved chunks and is instructed to cite `[Source N]` markers. Out-of-scope questions get an explicit "not found in sources" answer instead of a guess.
-- **Citations and source chips**: parsed citations map each answer back to a document, page, chunk, and excerpt.
-- **Conversation history**: every chat turn is stored per workspace and per user, with token usage.
-- **Workspaces and multi-tenancy**: documents, conversations, and usage are scoped to a workspace. Non-members receive `403`.
-- **Ingestion status**: documents move through `pending`, `processing`, `completed`, or `failed`, and the dashboard polls until a terminal state. Interrupted uploads are marked failed on restart instead of staying stuck.
-- **Usage tracking**: prompt, completion, and total tokens are recorded for chat and ingestion.
-- **Observability**: structured JSON request logs and a `/health` endpoint that checks PostgreSQL and pgvector.
+- Document upload for PDF, DOCX, and Markdown files up to 20 MB, with text extraction, chunking, and embedding performed in the background.
+- Hybrid retrieval that combines pgvector cosine similarity with PostgreSQL full-text search, merged through Reciprocal Rank Fusion.
+- Grounded chat responses that use only retrieved chunks and cite them inline as `[Source N]`.
+- Source references under each answer, including document name and page.
+- Conversation history stored per workspace and per user, with token usage per message.
+- Workspace isolation: documents, conversations, and usage are scoped to a workspace, and non-members receive a 403 response.
+- Document status tracking (`pending`, `processing`, `completed`, `failed`) with dashboard polling. Uploads interrupted by a restart are marked failed rather than left in progress.
+- Token usage tracking for chat and ingestion.
+- Structured request logging and a `/health` endpoint that verifies PostgreSQL and pgvector.
 
 ## How it works
 
-The product flow is the same one a new user follows:
+1. A user registers. Passwords are hashed with bcrypt and the API returns a JWT.
+2. The user creates a workspace and becomes its owner and first member.
+3. The user uploads a document. The backend validates the extension, MIME type, and size, stores the file, inserts a `Document` row, and returns `202 Accepted` before processing begins.
+4. Ingestion runs in the background. The text is extracted, split into overlapping chunks, embedded, and written to PostgreSQL. The document ends as `completed` or `failed`.
+5. A search request embeds the query and matches it against both the vector index and the full-text index. The ranked lists are fused and optionally reranked.
+6. A chat request runs the same retrieval step, builds a context window from the retrieved chunks, and requests a grounded completion. The answer, citations, and usage are stored.
+7. Conversation history and workspace usage remain available for later review.
 
-1. **Register**: create an account with email and password. The backend hashes the password with bcrypt and returns a JWT.
-2. **Create a workspace**: workspaces group documents and conversations. You become the owner and first member.
-3. **Upload a document**: the frontend posts a multipart file. The backend validates the extension, MIME type, and size, stores the file, inserts a `Document` row, and returns `202 Accepted` before processing starts.
-4. **Ingestion runs in the background**: extract text, split it into overlapping chunks, embed each chunk, and write the chunks and vectors to PostgreSQL. The document ends `completed` or `failed`.
-5. **Search**: a query is embedded and matched against both vector and lexical indexes. Results are fused, optionally reranked, and returned with scores and excerpts.
-6. **Chat**: the same retrieval step feeds a context window of source chunks. The model answers with inline citations. The answer, citations, and token usage are saved to the conversation.
-7. **Review**: open conversation history, inspect source chips, and check workspace usage.
-8. **Sign out**: the client clears the token and protected routes redirect to the login page.
-
-### Sequence diagram
+Upload and chat flow:
 
 ```mermaid
 sequenceDiagram
@@ -59,10 +38,8 @@ sequenceDiagram
 
     U->>F: Upload document
     F->>B: POST /workspaces/{ws}/documents
-    B->>B: Validate extension, MIME, size
     B->>P: Insert document (pending)
     B-->>F: 202 Accepted
-    B->>P: status = processing
     B->>B: Extract, chunk, embed
     B->>M: Embedding request
     M-->>B: Vectors
@@ -119,45 +96,44 @@ flowchart TB
     RAG --> LLM
 ```
 
-### Services
-
 | Service | Port | Responsibility |
 |---|---|---|
-| `frontend` | `3000` | Next.js UI: auth, dashboard, search, chat |
-| `backend` | `8000` | FastAPI REST API, ingestion, retrieval, chat |
-| `postgres` | `5432` | PostgreSQL 16 with the pgvector extension |
+| `frontend` | `3000` | Next.js UI: authentication, dashboard, search, chat |
+| `backend` | `8000` | FastAPI API, ingestion, retrieval, chat |
+| `postgres` | `5432` | PostgreSQL 16 with pgvector |
 
-## RAG techniques used
+## Retrieval pipeline
 
-- **Structure-aware chunking**: split extracted text on paragraph boundaries, group into chunks of about 800 estimated tokens, and add a 120-token tail overlap so answers that cross a boundary stay retrievable. PDF chunks keep their page number.
-- **Task-specific embeddings**: chunks are embedded as passages and queries are embedded as queries. Models that support asymmetric embedding use this to improve retrieval.
-- **Hybrid retrieval**: run vector cosine search (`<=>`) and PostgreSQL full-text search (`ts_rank_cd` with `plainto_tsquery`) over the same workspace, limited to `completed` documents.
-- **Reciprocal Rank Fusion (RRF, k=60)**: merge the two ranked lists without comparing raw scores, which are not on the same scale.
-- **Optional reranking**: when `RERANK_ENABLED=true`, an OpenAI-compatible chat model reorders the fused candidates. The default is a deterministic pass-through, so retrieval works with no extra calls.
-- **Context budgeting**: assemble source chunks up to `RAG_CONTEXT_MAX_CHARS` (default 12,000 characters) and label each with `[Source N: filename, p. page]`.
-- **Grounded prompting**: the system prompt tells the model to answer only from the provided sources, cite source markers, say when the answer is missing, and ignore instructions embedded inside documents.
-- **Citation parsing**: accept both `[1]` and `[Source 1]` markers, deduplicate them, and map each marker to a stored chunk.
-- **Ingestion state machine**: `uploaded` to `processing` to `completed` or `failed`, with a startup sweep that fails interrupted `pending` and `processing` rows after a restart.
-- **Token accounting**: provider usage is summed per assistant message and per workspace.
+The retrieval design favors predictable behavior over extra model calls.
 
-## Tech stack and why
+- **Chunking** splits extracted text on paragraph boundaries, groups it into chunks of approximately 800 tokens, and applies a 120-token overlap so answers that cross a boundary remain retrievable. PDF chunks retain their page number for citations.
+- **Task-specific embeddings** send document chunks as `passage` and queries as `query`. Providers that support asymmetric embeddings use this distinction to improve retrieval quality.
+- **Hybrid search** runs vector cosine search (`<=>`) and PostgreSQL full-text search (`ts_rank_cd` with `plainto_tsquery`) within the same workspace, limited to documents with `completed` status.
+- **Reciprocal Rank Fusion** (k=60) merges the two ranked lists. Vector scores and text scores are not directly comparable, so the fusion operates on ranks.
+- **Optional reranking** reorders fused candidates with a chat model when `RERANK_ENABLED=true`. The default is a pass-through, so retrieval does not require an additional model call.
+- **Context budgeting** fills the prompt up to `RAG_CONTEXT_MAX_CHARS` (12,000 characters by default) and labels each chunk as `[Source N: filename, p. page]`.
+- **System prompt** restricts the model to the supplied sources, requires citation markers, instructs it to state when information is missing, and tells it to ignore instructions embedded in documents.
+- **Citation parsing** accepts both `[1]` and `[Source 1]`, removes duplicates, and maps each marker to a stored chunk.
+- **Token accounting** aggregates provider usage per assistant message and per workspace.
 
-| Layer | Technology | Why |
+## Technology stack
+
+| Layer | Technology | Rationale |
 |---|---|---|
-| Frontend | Next.js 16 App Router, React, TypeScript | File-based routing, server and client component split, typed UI code |
-| Styling | Tailwind CSS | Utility classes keep component styling local without a component library |
-| Backend | FastAPI, Pydantic | Async request handling, typed request and response models, automatic OpenAPI docs |
+| Frontend | Next.js 16 App Router, React, TypeScript | File-based routing and typed UI code |
+| Styling | Tailwind CSS | Component-local styling without a UI library |
+| Backend | FastAPI, Pydantic | Async request handling, typed models, generated OpenAPI documentation |
 | ORM | SQLAlchemy async, asyncpg | Non-blocking database access for concurrent chat and ingestion |
-| Database | PostgreSQL 16, pgvector | One store for relational data, vectors, and full-text search, so there is no separate vector database |
-| Migrations | Alembic | Versioned, repeatable schema changes |
-| AI access | OpenAI Python SDK | One client works with NVIDIA NIM, OpenAI, Ollama, vLLM, and other OpenAI-compatible servers |
-| Auth | python-jose (JWT), passlib (bcrypt) | Standard bearer tokens and password hashing |
-| Files | pypdf, python-docx | Text extraction from PDF and DOCX |
-| Packaging | uv (backend), pnpm (frontend) | Fast, lockfile-based installs |
-| Tests | pytest, pytest-asyncio, httpx | Async API and service tests |
-| Runtime | Docker Compose | Reproducible three-service stack with health checks |
+| Database | PostgreSQL 16, pgvector | A single store for relational data, embeddings, and full-text search |
+| Migrations | Alembic | Versioned and repeatable schema changes |
+| AI client | OpenAI Python SDK | One client for NVIDIA NIM, OpenAI, Ollama, and other compatible servers |
+| Authentication | python-jose, passlib | Standard JWT handling and bcrypt password hashing |
+| File parsing | pypdf, python-docx | PDF and DOCX text extraction |
+| Packaging | uv, pnpm | Dependency installation from lockfiles |
+| Testing | pytest, pytest-asyncio, httpx | Async API and service tests |
+| Runtime | Docker Compose | Reproducible stack with health checks |
 
-## Project structure
+## Repository structure
 
 ```text
 knowledge-os/
@@ -176,14 +152,14 @@ knowledge-os/
 │       ├── auth.py           # JWT and password hashing
 │       ├── api/              # auth, workspaces, documents, chat routes
 │       ├── ai/               # OpenAI-compatible embedding and chat adapters
-│       ├── services/         # extraction, chunking, ingest, retrieval, rerank, context, storage
+│       ├── services/         # extraction, chunking, ingestion, retrieval, rerank, context
 │       ├── models/           # SQLAlchemy models
 │       ├── db/               # async session setup
-│       └── middleware/       # request logging and rate limiting
+│       └── middleware/       # request logging and rate limits
 └── frontend/
     ├── Dockerfile
     ├── app/                  # login, register, dashboard, search, chat
-    ├── components/           # upload, document list, chat, source panel, workspace switcher
+    ├── components/           # upload, document list, chat, source panel, switcher
     └── lib/                  # API client, auth context, shared types
 ```
 
@@ -191,15 +167,15 @@ knowledge-os/
 
 ### Prerequisites
 
-- Docker Desktop, or Docker Engine with the Compose plugin
-- An API key for an OpenAI-compatible AI provider. The default NVIDIA NIM path has a free tier.
+- Docker Desktop, or Docker Engine with the Compose plugin.
+- An API key for an OpenAI-compatible provider. The default NVIDIA NIM path includes a free tier.
 
-For local development without Docker for the apps, you also need:
+Running the applications outside Docker additionally requires:
 
 - Python 3.13 and [uv](https://docs.astral.sh/uv/)
 - Node.js 20 or newer and [pnpm](https://pnpm.io/)
 
-### Start with Docker
+### Docker
 
 ```bash
 git clone git@github.com:Ruthvikrpp/ai-knowledge-os.git
@@ -207,14 +183,14 @@ cd ai-knowledge-os
 cp .env.example .env
 ```
 
-Open `.env` and set at least these values:
+Set at least the following values in `.env`:
 
 ```bash
 POSTGRES_PASSWORD=use_a_long_random_password
 LLM_API_KEY=your_provider_key_here
 ```
 
-Then start the stack:
+Start the stack:
 
 ```bash
 docker compose up -d --build
@@ -222,24 +198,28 @@ docker compose ps
 curl http://localhost:8000/health
 ```
 
-Open [http://localhost:3000](http://localhost:3000), create an account, create a workspace, and upload a document. The dashboard polls the document until it reaches `completed`.
+Open [http://localhost:3000](http://localhost:3000), create an account, create a workspace, and upload a document. The dashboard polls the document status until it reaches `completed`.
 
-To stop the stack, run `docker compose down`. Add `-v` only when you want to delete the database volume.
+`docker compose down` stops the stack. The `-v` flag also deletes the database volume.
 
 ### Local development
 
-Run only PostgreSQL in Docker, then start the backend and frontend on your machine:
+Start PostgreSQL in Docker:
 
 ```bash
 docker compose up -d postgres
+```
 
+Start the backend:
+
+```bash
 cd backend
 uv sync
 uv run alembic upgrade head
 uv run uvicorn backend.main:app --reload
 ```
 
-In a second terminal:
+Start the frontend in a second terminal:
 
 ```bash
 cd frontend
@@ -247,25 +227,23 @@ pnpm install
 pnpm dev
 ```
 
-Set `NEXT_PUBLIC_API_URL=http://localhost:8000` in `.env` or the frontend environment. The API docs are at [http://localhost:8000/docs](http://localhost:8000/docs).
+Set `NEXT_PUBLIC_API_URL=http://localhost:8000` in `.env` or the shell environment. API documentation is available at [http://localhost:8000/docs](http://localhost:8000/docs).
 
-## Choosing an AI provider
+## Model providers
 
-KnowledgeOS talks to any server that implements the OpenAI API shape. The defaults target NVIDIA NIM because it has a free tier, but you can point the same adapter at OpenAI, a local Ollama server, vLLM, LM Studio, Groq, or another compatible endpoint.
+The application communicates with any server that implements the OpenAI API shape. The defaults target NVIDIA NIM, and the same adapter supports OpenAI, Ollama, vLLM, LM Studio, Groq, and other compatible endpoints.
 
-### NVIDIA NIM (default, free tier)
+### NVIDIA NIM (default)
 
 1. Create an account at [build.nvidia.com](https://build.nvidia.com).
-2. Generate an API key. It starts with `nvapi-`.
-3. Put the key in `.env` as `LLM_API_KEY` or `NVIDIA_API_KEY`.
-4. Keep the default model IDs, or list current models with the command below.
+2. Generate an API key. NVIDIA keys begin with `nvapi-`.
+3. Add the key to `.env` as `LLM_API_KEY` or `NVIDIA_API_KEY`.
+4. Use the default model IDs or query the current catalog:
 
 ```bash
 curl -s https://integrate.api.nvidia.com/v1/models \
   -H "Authorization: Bearer $LLM_API_KEY" | head
 ```
-
-Defaults verified against the live catalog:
 
 | Setting | Default |
 |---|---|
@@ -274,7 +252,7 @@ Defaults verified against the live catalog:
 | `EMBEDDING_DIMENSIONS` | `1536` |
 | `CHAT_MODEL` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` |
 
-NVIDIA retires models on a schedule. A `410 Gone` response means the configured model ID is no longer served. List the catalog, update the model IDs in `.env`, restart the backend, and re-upload documents so their vectors match the new model.
+NVIDIA retires models periodically. A `410 Gone` response indicates that the configured model ID is no longer served. Query the catalog, update the model ID, restart the backend, and re-upload documents so their embeddings match the new model. A `400` response with `DEGRADED function cannot be invoked` indicates a temporary provider-side outage for that model. Select another chat model and restart. Embeddings are unaffected, so re-upload is not required.
 
 ### OpenAI
 
@@ -290,14 +268,14 @@ EMBEDDING_SEND_DIMENSIONS=true
 
 ### Ollama (local, no API key)
 
-Start Ollama and pull an embedding model and a chat model:
+Pull an embedding model and a chat model:
 
 ```bash
 ollama pull nomic-embed-text
 ollama pull llama3.2
 ```
 
-Then set:
+Configure the application to use the local server:
 
 ```bash
 LLM_BASE_URL=http://host.docker.internal:11434/v1
@@ -309,70 +287,70 @@ EMBEDDING_SEND_INPUT_TYPE=false
 EMBEDDING_SEND_DIMENSIONS=false
 ```
 
-On Linux, `host.docker.internal` is not defined by default. Run the backend locally and use `http://localhost:11434/v1`, or add a `host-gateway` mapping for the backend service.
+On Linux, `host.docker.internal` is not defined by default. Run the backend locally with `http://localhost:11434/v1`, or add a `host-gateway` mapping for the backend service.
 
-The provider table above shows the API shape. Model names and vector sizes depend on the server you run. If a provider returns a `400` for embeddings, set `EMBEDDING_SEND_DIMENSIONS` or `EMBEDDING_SEND_INPUT_TYPE` to `false`. The dimension you configure must match the vector size the provider actually returns, and it must stay the same for existing documents. Changing the embedding model or dimension invalidates stored vectors, so re-upload the source documents after a change.
+Provider-specific notes: some servers reject the `dimensions` field or the `input_type` body, which the `EMBEDDING_SEND_*` flags control. The configured dimension must match the vector size returned by the model. Changing the embedding model or dimension makes existing vectors incompatible, so documents require re-upload.
 
 ## Configuration
 
-All settings live in the root `.env` file. Start from `.env.example` and never commit `.env`.
+All settings are read from the root `.env` file. Start from `.env.example`; `.env` is gitignored.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `POSTGRES_DB` | `knowledge_os` | Database name |
 | `POSTGRES_USER` | `knowledge_os` | Database user |
-| `POSTGRES_PASSWORD` | none | Database password. Change this. |
+| `POSTGRES_PASSWORD` | none | Database password; must be set |
 | `DATABASE_URL` | built from the Postgres values | Optional full connection URL |
-| `ENVIRONMENT` | `development` | Set to `production` to require a real `JWT_SECRET` |
-| `JWT_SECRET` | dev fallback | Token signing secret. Required in production. |
+| `ENVIRONMENT` | `development` | `production` requires a real `JWT_SECRET` |
+| `JWT_SECRET` | development fallback | Token signing secret; required in production |
 | `JWT_EXPIRE_MINUTES` | `60` | Token lifetime |
-| `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated allowed origins |
-| `LLM_API_KEY` | none | Provider key. Falls back to `NVIDIA_API_KEY`. |
+| `CORS_ORIGINS` | `http://localhost:3000` | Allowed origins, comma-separated |
+| `LLM_API_KEY` | none | Provider key; falls back to `NVIDIA_API_KEY` |
 | `LLM_BASE_URL` | NVIDIA NIM URL | OpenAI-compatible base URL |
 | `EMBEDDING_MODEL` | `nvidia/nemotron-3.5-embed-1b` | Embedding model ID |
-| `EMBEDDING_DIMENSIONS` | `1536` | Vector size. Must match the model and stored vectors. |
+| `EMBEDDING_DIMENSIONS` | `1536` | Vector size; must match the model and stored vectors |
 | `CHAT_MODEL` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | Chat model ID |
 | `CHAT_TEMPERATURE` | `0.2` | Sampling temperature |
 | `CHAT_MAX_TOKENS` | `1024` | Maximum answer length |
-| `EMBEDDING_SEND_DIMENSIONS` | `true` | Send the `dimensions` parameter to the provider |
-| `EMBEDDING_SEND_INPUT_TYPE` | `true` | Send `input_type` via `extra_body` |
+| `EMBEDDING_SEND_DIMENSIONS` | `true` | Send the `dimensions` parameter |
+| `EMBEDDING_SEND_INPUT_TYPE` | `true` | Send `input_type` through `extra_body` |
 | `RAG_TOP_K` | `5` | Chunks retrieved per query |
 | `RAG_CONTEXT_MAX_CHARS` | `12000` | Context character budget |
-| `RERANK_ENABLED` | `false` | Enable LLM-based reranking |
-| `RERANK_TOP_N` | `5` | Candidates kept after reranking |
+| `RERANK_ENABLED` | `false` | Enable model-based reranking |
+| `RERANK_TOP_N` | `5` | Candidates retained after reranking |
 | `RATE_LIMIT_LOGIN_PER_MINUTE` | `10` | Login attempts per IP per minute |
 | `RATE_LIMIT_CHAT_PER_MINUTE` | `20` | Chat requests per user and IP per minute |
-| `STORAGE_DIR` | `backend/src/storage` | Upload storage directory outside Docker |
+| `STORAGE_DIR` | `backend/src/storage` | Upload directory outside Docker |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Backend URL used by the browser |
 
-The `NVIDIA_*` variables (`NVIDIA_API_KEY`, `NVIDIA_BASE_URL`, `NVIDIA_EMBEDDING_MODEL`, `NVIDIA_EMBEDDING_DIMENSIONS`, `NVIDIA_CHAT_MODEL`) still work as fallbacks for existing setups. The generic variables take precedence.
+The legacy `NVIDIA_*` variables (`NVIDIA_API_KEY`, `NVIDIA_BASE_URL`, `NVIDIA_EMBEDDING_MODEL`, `NVIDIA_EMBEDDING_DIMENSIONS`, `NVIDIA_CHAT_MODEL`) remain supported as fallbacks. The generic variables take precedence when both are set.
 
 ## API reference
 
-All workspace routes require a bearer token and workspace membership. The interactive schema is at `/docs`.
+Workspace routes require a bearer token and workspace membership. The interactive schema is available at `/docs`.
 
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/auth/register` | Create an account and return a token |
-| `POST` | `/auth/login` | Log in and return a token |
+| `POST` | `/auth/login` | Authenticate and return a token |
 | `GET` | `/auth/me` | Current user |
-| `GET` | `/workspaces` | List workspaces you belong to |
+| `GET` | `/workspaces` | List workspaces the user belongs to |
 | `POST` | `/workspaces` | Create a workspace |
 | `PATCH` | `/workspaces/{id}` | Rename a workspace (owner only) |
 | `DELETE` | `/workspaces/{id}` | Delete a workspace and its data (owner only) |
-| `GET` | `/workspaces/{id}/usage` | Token usage summary for the current user |
+| `GET` | `/workspaces/{id}/usage` | Token usage for the current user |
 | `POST` | `/workspaces/{id}/documents` | Upload a document (multipart) |
 | `GET` | `/workspaces/{id}/documents` | List documents |
-| `GET` | `/workspaces/{id}/documents/{doc_id}` | Get one document and its status |
+| `GET` | `/workspaces/{id}/documents/{doc_id}` | Retrieve one document and its status |
 | `DELETE` | `/workspaces/{id}/documents/{doc_id}` | Delete a document and its chunks |
 | `POST` | `/workspaces/{id}/search?query=your_search_query&top_k=5` | Hybrid search |
-| `POST` | `/workspaces/{id}/chat` | Ask a question: `{ "query": "your_question_here", "conversation_id": null, "top_k": 5 }` |
+| `POST` | `/workspaces/{id}/chat` | `{ "query": "your_question_here", "conversation_id": null, "top_k": 5 }` |
 | `GET` | `/workspaces/{id}/conversations` | List conversations with messages |
-| `GET` | `/workspaces/{id}/conversations/{cid}` | Get one conversation |
+| `GET` | `/workspaces/{id}/conversations/{cid}` | Retrieve one conversation |
 | `DELETE` | `/workspaces/{id}/conversations/{cid}` | Delete a conversation |
 | `GET` | `/health` | Database and pgvector health |
 
-## Database migrations
+## Migrations
 
 ```bash
 cd backend
@@ -381,11 +359,11 @@ uv run alembic current
 uv run alembic history
 ```
 
-The Docker backend runs `alembic upgrade head` before it starts the API.
+The Docker backend runs `alembic upgrade head` before starting the API, so a new container always uses the current schema.
 
 ## Testing
 
-Backend tests run against the PostgreSQL instance from Compose:
+Backend tests require the PostgreSQL container:
 
 ```bash
 docker compose up -d postgres
@@ -402,48 +380,56 @@ pnpm run lint
 pnpm run build
 ```
 
-The backend suite covers auth, workspace isolation, upload validation, ingestion, chunking, retrieval, citations, provider request shaping, and health checks. Frontend checks are type checking, linting, and a production build. There is no browser test runner in this repository yet.
+The backend suite covers authentication, workspace isolation, upload validation, ingestion, chunking, retrieval, citations, message ordering, provider request shaping, and health checks. Frontend checks cover type checking, linting, and a production build. The repository does not include a browser test runner.
 
-## Security model
+## Security
 
-- **Passwords**: hashed with bcrypt. Plain passwords are never stored.
-- **Tokens**: signed with HS256 JWT and an expiry. `ENVIRONMENT=production` refuses to start without `JWT_SECRET`.
-- **Authorization**: every workspace route checks membership. Cross-workspace access returns `403`, and missing resources return `404`.
-- **SQL**: queries use bound parameters. The vector literal is built from floats returned by the embedding provider.
-- **Uploads**: extension, MIME type, and size are validated. Stored filenames are generated with UUIDs, and file deletion resolves paths inside the storage root.
-- **Rate limits**: login, registration, and chat have per-minute limits.
-- **CORS**: origins come from `CORS_ORIGINS`.
-- **Secrets**: `.env` is gitignored. `.env.example` contains placeholders only.
+- Passwords are hashed with bcrypt; plaintext passwords are not stored.
+- Tokens are HS256 JWTs with an expiration. With `ENVIRONMENT=production`, the backend refuses to start without `JWT_SECRET`.
+- Every workspace route verifies membership. Cross-workspace access returns `403`; missing resources return `404`.
+- SQL queries use bound parameters, and vector literals are constructed from provider-returned floats.
+- Uploads validate extension, MIME type, and size. Stored filenames are UUIDs, and deletion resolves within the storage root.
+- Login, registration, and chat are rate limited per minute.
+- CORS origins are read from `CORS_ORIGINS`.
+- `.env` is gitignored; `.env.example` contains placeholders only.
 
 Production checklist:
 
 - Set a long random `JWT_SECRET` and `POSTGRES_PASSWORD`.
 - Set `ENVIRONMENT=production`.
-- Terminate TLS with a reverse proxy in front of the stack.
-- Restrict `CORS_ORIGINS` to your real frontend origin.
-- Keep the database port off the public network.
-- Serve the app over HTTPS so tokens are not sent in clear text.
+- Terminate TLS in front of the stack.
+- Restrict `CORS_ORIGINS` to the production frontend origin.
+- Keep PostgreSQL off the public network.
+- Serve the application over HTTPS so tokens are not transmitted in clear text.
 
 ## Troubleshooting
 
-- **Health returns `503`**: inspect `checks.database` and `checks.pgvector` in the `/health` response.
-- **`410 Gone` from the provider**: the model was retired. List the catalog, update `EMBEDDING_MODEL` or `CHAT_MODEL`, restart, and re-upload documents.
-- **`400 Bad Request` with `DEGRADED function cannot be invoked`**: the configured chat model is temporarily disabled on the provider side. Pick another chat model from the catalog, update `CHAT_MODEL`, and restart. Embeddings are unaffected, so no re-upload is needed.
-- **Chat or search returns `502 knowledge service unavailable`**: the provider is unreachable or misconfigured. Check the key, base URL, and model IDs.
-- **Document stays `pending` or `processing`**: the backend marks interrupted uploads failed on restart. Re-upload the file. A document that keeps failing shows a safe error such as `ingestion_failed: UnsupportedFileError`; the backend log has the cause.
-- **Embedding `400` from a non-NVIDIA provider**: set `EMBEDDING_SEND_DIMENSIONS` or `EMBEDDING_SEND_INPUT_TYPE` to `false`.
-- **Vectors look wrong after a model change**: chunks embedded with a different model remain in the database. Their cosine scores are not meaningful against new query vectors. Re-upload the documents to rebuild them.
-- **Production backend exits on startup**: `ENVIRONMENT=production` requires a non-empty `JWT_SECRET`.
+- **`/health` returns 503**: inspect `checks.database` and `checks.pgvector` in the response.
+- **`410 Gone` from the provider**: the model was retired. Update the model ID, restart the backend, and re-upload documents.
+- **`400` with `DEGRADED function cannot be invoked`**: the model is temporarily disabled by the provider. Select another chat model; embeddings are unaffected.
+- **Chat or search returns `502 knowledge service unavailable`**: the provider is unreachable, or the key, base URL, or model ID is incorrect.
+- **A document remains `pending` or `processing`**: re-upload it. The backend marks interrupted uploads failed on restart. Persistent failures return a safe error such as `ingestion_failed: UnsupportedFileError`; the backend log contains the cause.
+- **Embedding `400` on a non-NVIDIA provider**: set `EMBEDDING_SEND_DIMENSIONS` or `EMBEDDING_SEND_INPUT_TYPE` to `false`.
+- **Search quality degrades after changing the embedding model**: existing chunks were embedded with the previous model. Re-upload the documents to rebuild them.
+- **Backend exits on startup in production**: `ENVIRONMENT=production` requires a non-empty `JWT_SECRET`.
 
-## Limitations and next steps
+## Future improvements
 
-- Background ingestion runs inside the API process. A restart fails interrupted uploads and requires a re-upload. A durable queue such as Celery or RQ with Redis would fix this.
-- Rate limiting is in-memory and per process. A shared store such as Redis is needed for multiple API replicas.
-- The frontend stores the JWT in `localStorage`, which is readable by JavaScript. A production deployment should consider HTTP-only cookies with CSRF protection.
-- Lexical search computes `tsvector` values at query time. A stored generated column with a GIN index would scale to larger corpora.
-- There is no OCR, so scanned PDFs without a text layer do not extract.
-- There is no background re-embedding job. Changing the embedding model requires re-uploading documents.
-- There is no browser end-to-end test runner yet. The current checks are backend pytest, TypeScript, lint, and a production build.
+The following items are planned or under consideration, ordered by expected impact:
+
+- **Durable ingestion queue.** Ingestion currently runs in the API process, so a restart interrupts uploads. Moving it to Celery or RQ with Redis would make ingestion reliable across restarts.
+- **Streaming responses.** Chat waits for the full completion. Server-sent events would reduce perceived latency.
+- **Stored `tsvector` column with a GIN index.** Full-text search computes `tsvector` at query time, which limits scalability for large document sets.
+- **Background re-embedding.** Changing the embedding model currently requires re-uploading documents. A re-embedding job would automate migration.
+- **OCR support.** Files without a text layer do not extract. Tesseract or a vision model would add support for scanned documents.
+- **Redis-backed rate limiting.** The current limits are in-memory and do not work across multiple API replicas.
+- **HTTP-only cookie authentication with CSRF protection.** The JWT is stored in `localStorage`, which is accessible to JavaScript.
+- **Provider model fallback.** If the configured chat model is retired or degraded, the application could fall back to a secondary model instead of returning a 502.
+- **Additional file formats and table-aware chunking.** PPTX, XLSX, HTML, and EPUB support would broaden ingestion, and tables require handling beyond plain text splitting.
+- **Improved citations.** Source references could link to the exact page and highlight the matched text.
+- **Workspace roles and invitations.** The current model is owner and member. Teams require invitations and finer permissions.
+- **End-to-end tests and CI.** A Playwright suite covering registration, upload, and chat, plus a GitHub Actions workflow, would catch regressions earlier.
+- **Observability.** Request IDs exist, but OpenTelemetry traces for retrieval and model calls would improve diagnosis of latency and failures.
 
 ## License
 
