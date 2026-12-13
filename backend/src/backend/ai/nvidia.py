@@ -104,7 +104,7 @@ class NVIDIAChatProvider:
         self,
         base_url: str = "https://integrate.api.nvidia.com/v1",
         api_key: Optional[str] = None,
-        model: str = "nvidia/nemotron-3.5-bolt-e4b",
+        model: str = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
         temperature: float = 0.2,
         max_tokens: int = 1024,
         max_retries: int = 3,
@@ -166,7 +166,7 @@ def create_chat_provider() -> ChatProvider:
     return NVIDIAChatProvider(
         base_url=_env("LLM_BASE_URL", "NVIDIA_BASE_URL", default="https://integrate.api.nvidia.com/v1"),
         api_key=api_key,
-        model=_env("CHAT_MODEL", "NVIDIA_CHAT_MODEL", default="nvidia/nemotron-3.5-bolt-e4b"),
+        model=_env("CHAT_MODEL", "NVIDIA_CHAT_MODEL", default="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"),
         temperature=float(_env("CHAT_TEMPERATURE", default="0.2")),
         max_tokens=int(_env("CHAT_MAX_TOKENS", default="1024")),
     )

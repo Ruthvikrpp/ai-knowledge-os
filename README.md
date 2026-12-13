@@ -272,7 +272,7 @@ Defaults verified against the live catalog:
 | `LLM_BASE_URL` | `https://integrate.api.nvidia.com/v1` |
 | `EMBEDDING_MODEL` | `nvidia/nemotron-3.5-embed-1b` |
 | `EMBEDDING_DIMENSIONS` | `1536` |
-| `CHAT_MODEL` | `nvidia/nemotron-3.5-bolt-e4b` |
+| `CHAT_MODEL` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` |
 
 NVIDIA retires models on a schedule. A `410 Gone` response means the configured model ID is no longer served. List the catalog, update the model IDs in `.env`, restart the backend, and re-upload documents so their vectors match the new model.
 
@@ -331,7 +331,7 @@ All settings live in the root `.env` file. Start from `.env.example` and never c
 | `LLM_BASE_URL` | NVIDIA NIM URL | OpenAI-compatible base URL |
 | `EMBEDDING_MODEL` | `nvidia/nemotron-3.5-embed-1b` | Embedding model ID |
 | `EMBEDDING_DIMENSIONS` | `1536` | Vector size. Must match the model and stored vectors. |
-| `CHAT_MODEL` | `nvidia/nemotron-3.5-bolt-e4b` | Chat model ID |
+| `CHAT_MODEL` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | Chat model ID |
 | `CHAT_TEMPERATURE` | `0.2` | Sampling temperature |
 | `CHAT_MAX_TOKENS` | `1024` | Maximum answer length |
 | `EMBEDDING_SEND_DIMENSIONS` | `true` | Send the `dimensions` parameter to the provider |
@@ -428,6 +428,7 @@ Production checklist:
 
 - **Health returns `503`**: inspect `checks.database` and `checks.pgvector` in the `/health` response.
 - **`410 Gone` from the provider**: the model was retired. List the catalog, update `EMBEDDING_MODEL` or `CHAT_MODEL`, restart, and re-upload documents.
+- **`400 Bad Request` with `DEGRADED function cannot be invoked`**: the configured chat model is temporarily disabled on the provider side. Pick another chat model from the catalog, update `CHAT_MODEL`, and restart. Embeddings are unaffected, so no re-upload is needed.
 - **Chat or search returns `502 knowledge service unavailable`**: the provider is unreachable or misconfigured. Check the key, base URL, and model IDs.
 - **Document stays `pending` or `processing`**: the backend marks interrupted uploads failed on restart. Re-upload the file. A document that keeps failing shows a safe error such as `ingestion_failed: UnsupportedFileError`; the backend log has the cause.
 - **Embedding `400` from a non-NVIDIA provider**: set `EMBEDDING_SEND_DIMENSIONS` or `EMBEDDING_SEND_INPUT_TYPE` to `false`.

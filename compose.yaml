@@ -32,7 +32,7 @@ services:
       NVIDIA_BASE_URL: ${NVIDIA_BASE_URL:-https://integrate.api.nvidia.com/v1}
       NVIDIA_EMBEDDING_MODEL: ${NVIDIA_EMBEDDING_MODEL:-nvidia/nemotron-3.5-embed-1b}
       NVIDIA_EMBEDDING_DIMENSIONS: ${NVIDIA_EMBEDDING_DIMENSIONS:-1536}
-      NVIDIA_CHAT_MODEL: ${NVIDIA_CHAT_MODEL:-nvidia/nemotron-3.5-bolt-e4b}
+      NVIDIA_CHAT_MODEL: ${NVIDIA_CHAT_MODEL:-nvidia/nemotron-3-nano-omni-30b-a3b-reasoning}
       # Generic OpenAI-compatible overrides. When set, these take precedence
       # over the NVIDIA_* variables above.
       LLM_API_KEY: ${LLM_API_KEY:-}
